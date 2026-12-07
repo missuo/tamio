@@ -969,6 +969,16 @@ continue; \
         if ([date timeIntervalSinceNow] < 0) { break; }
         usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
     }
+    // Nothing more is wanted from the server. Freeing closes each channel
+    // still open, and closing waits for the server's reply; on a link that
+    // went quiet (the Mac slept, the network changed) that reply never comes,
+    // the loop below gives up, and the whole session, about 96 KB, leaks on
+    // every reconnect. With the socket shut, libssh2 sees the link closed and
+    // frees everything at once. The disconnect message, if it went out, is
+    // still delivered before the FIN.
+    if (self.associatedSocket > 0) {
+        shutdown(self.associatedSocket, SHUT_RDWR);
+    }
     while (libssh2_session_free(session) == LIBSSH2_ERROR_EAGAIN) {
         if ([date timeIntervalSinceNow] < 0) { break; }
         usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
