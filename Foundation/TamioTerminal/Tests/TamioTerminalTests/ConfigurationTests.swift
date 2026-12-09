@@ -51,7 +51,7 @@ final class ConfigurationTests: XCTestCase {
         #else
             XCTAssertEqual(document.text("font-size"), "10")
         #endif
-        XCTAssertEqual(document.text("font-thicken"), "true")
+        XCTAssertEqual(document.text("font-thicken"), "false")
         XCTAssertEqual(document.text("cursor-style-blink"), "true")
         XCTAssertEqual(document.text("minimum-contrast"), ConfigCatalog.shared.setting(key: "minimum-contrast")?.defaultValue.text)
     }

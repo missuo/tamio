@@ -10,6 +10,6 @@
     "deploy": "bash stamp.sh && wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "4.70.0"
+    "wrangler": "4.172.1"
   }
 }

@@ -1,0 +1,61 @@
+{
+  "object": {
+    "pins": [
+      {
+        "package": "DisplayLink",
+        "repositoryURL": "https://github.com/Lakr233/DisplayLink.git",
+        "state": {
+          "branch": null,
+          "revision": "41bea2661e04bebcb1c4f15fc0b6197850100fdd",
+          "version": "3.0.1"
+        }
+      },
+      {
+        "package": "GhosttyKit",
+        "repositoryURL": "https://github.com/Lakr233/libghostty-spm.git",
+        "state": {
+          "branch": null,
+          "revision": "54ceb7386c124b215b90793d21d7157bfac7e797",
+          "version": "2.2.2026120701"
+        }
+      },
+      {
+        "package": "OpenSSL",
+        "repositoryURL": "https://github.com/Lakr233/openssl-spm.git",
+        "state": {
+          "branch": null,
+          "revision": "eac8fdd510ebbcd410982d209a4b1dc67eb063ce",
+          "version": "4.0.1"
+        }
+      },
+      {
+        "package": "Runestone",
+        "repositoryURL": "https://github.com/simonbs/Runestone",
+        "state": {
+          "branch": null,
+          "revision": "592434a103a4d1ab83e14f87ac6eef569dd7a99d",
+          "version": "0.5.2"
+        }
+      },
+      {
+        "package": "TreeSitter",
+        "repositoryURL": "https://github.com/tree-sitter/tree-sitter",
+        "state": {
+          "branch": null,
+          "revision": "98be227227af10cc7a269cb3ffb23686c0610b17",
+          "version": "0.20.9"
+        }
+      },
+      {
+        "package": "TreeSitterLanguages",
+        "repositoryURL": "https://github.com/simonbs/TreeSitterLanguages",
+        "state": {
+          "branch": null,
+          "revision": "15cf3a9ec3ab95e0d058b7df9f35619123c9e02d",
+          "version": "0.1.10"
+        }
+      }
+    ]
+  },
+  "version": 1
+}

@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "TamioConfigurationPreview", targets: ["TamioConfigurationPreview"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/Lakr233/libghostty-spm.git", exact: "2.2.2026100703"),
+        .package(url: "https://github.com/Lakr233/libghostty-spm.git", exact: "2.2.2026120701"),
         .package(name: "TamioDesign", path: "../TamioDesign"),
     ],
     targets: [
