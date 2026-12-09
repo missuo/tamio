@@ -13,6 +13,9 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Fixed
+- **iOS terminal stays above the keyboard and closes in one step.** Pinned the terminal surface's bottom edge to `keyboardLayoutGuide` so raising the software keyboard resizes the terminal above it instead of covering input, and confirming "Close Session" now ends the session and dismisses the terminal screen immediately instead of requiring a second tap.
+
 ## [0.3.3] - 2026-12-09
 
 ### Added

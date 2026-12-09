@@ -74,8 +74,16 @@ final class TerminalViewController: UIViewController {
         }
 
         surfaceHost.backgroundColor = .clear
+        surfaceHost.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(surfaceHost)
-        surfaceHost.rxPinSafeEdges(to: view, insets: UIEdgeInsets(top: 2, left: 2, bottom: 2, right: 2))
+        // Pin bottom to keyboardLayoutGuide so raising the software keyboard
+        // shrinks the terminal surface above it and keeps the prompt visible.
+        NSLayoutConstraint.activate([
+            surfaceHost.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 2),
+            surfaceHost.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 2),
+            surfaceHost.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -2),
+            surfaceHost.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -2),
+        ])
 
         context.interfaceToken = interfaceToken
         mountSurfaceIfOwner()
@@ -183,20 +191,27 @@ final class TerminalViewController: UIViewController {
 
     @objc private func closeSessionTapped() {
         if context.closed {
-            TerminalManager.shared.end(for: context.id)
-            if presentingViewController != nil {
-                dismiss(animated: true)
-            } else {
-                navigationController?.popViewController(animated: true)
-            }
+            closeAndDismissSession()
         } else {
             UIBridge.requiresConfirmation(
                 message: String(localized: "Close this session?"),
                 informative: String(localized: "Anything running in it is stopped."),
-                confirmTitle: String(localized: "Close Session")
+                confirmTitle: String(localized: "Close Session"),
+                destructive: true
             ) { [weak self] yes in
-                if yes { self?.context.processShutdown() }
+                guard yes else { return }
+                self?.closeAndDismissSession()
             }
+        }
+    }
+
+    private func closeAndDismissSession() {
+        view.endEditing(true)
+        TerminalManager.shared.end(for: context.id)
+        if presentingViewController != nil {
+            dismiss(animated: true)
+        } else {
+            navigationController?.popViewController(animated: true)
         }
     }
 
