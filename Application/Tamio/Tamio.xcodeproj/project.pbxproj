@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		06D4A0BA87A84405B9918E7A /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA3014BF1FEA1B00BFAD33A /* HomeViewController.swift */; };
 		0DC4C788F8B5EC6EC2B64532 /* SidebarSlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63796B4E4DBEEC81D63678D4 /* SidebarSlide.swift */; };
+		10FA80C0EAA7AA65A2BE8B68 /* AppStatusItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F513E37084E4BA6F49199FFD /* AppStatusItem.swift */; };
 		11B537FA4478F90533B25DD9 /* SyncedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19EE5D514035098C28958260 /* SyncedSettings.swift */; };
 		13B1EBCB526576E408152CE0 /* TamioModule in Frameworks */ = {isa = PBXBuildFile; productRef = A3E56E2E2CB7C5ABCE3270FA /* TamioModule */; };
 		14821D2BEB0AF7EE8F14421A /* OpenSSHConfigResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A715F31337168A65B48A07 /* OpenSSHConfigResolver.swift */; };
@@ -131,6 +132,7 @@
 		E9D95BD46C45D856C39E3568 /* PresentError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentError.swift; sourceTree = "<group>"; };
 		ED61E608C9667523854A94C6 /* SnippetsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsViewController.swift; sourceTree = "<group>"; };
 		F42B19215937CD8331FA07FC /* TerminalManager+Context.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalManager+Context.swift"; sourceTree = "<group>"; };
+		F513E37084E4BA6F49199FFD /* AppStatusItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatusItem.swift; sourceTree = "<group>"; };
 		F5BD85D2A70187112CEC7FAB /* MachineStatus */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MachineStatus; path = ../../Foundation/MachineStatus; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -247,6 +249,7 @@
 		3FBC74AC25BE07FCB1D958FE /* Menubar */ = {
 			isa = PBXGroup;
 			children = (
+				F513E37084E4BA6F49199FFD /* AppStatusItem.swift */,
 				6DB86E586C8CCFF7474F9F75 /* MenubarTool.swift */,
 				DEC98FA8A3917947D4177007 /* StatusItem.swift */,
 				73A13CE60279936C7F4C1052 /* StatusItem+Loop.swift */,
@@ -533,6 +536,7 @@
 				B407B4973269B8D2FF62A6CF /* AgentBridge.swift in Sources */,
 				8ED6DCE83F8FD7FBA2CED5C8 /* AgentSettings.swift in Sources */,
 				8766A75FC53E74F9069FC9A2 /* AppRouter.swift in Sources */,
+				10FA80C0EAA7AA65A2BE8B68 /* AppStatusItem.swift in Sources */,
 				B2DEED12A1C4505ABEED8FF8 /* BatchSnippetExecContext.swift in Sources */,
 				1D739D0FC4F886FBF900BB47 /* Bench.swift in Sources */,
 				3ADFC17BCCDEBF396674C9E8 /* Dialogs.swift in Sources */,

@@ -48,12 +48,21 @@ enum Mac {
     }
 
     /// Brings the app forward, with its main window (or `window`) in front.
-    @MainActor static func activate(window: NSWindow? = nil) {
-        NSApp.setActivationPolicy(.regular)
+    @MainActor static func activate(window: NSWindow? = nil, wasAccessory: Bool = false) {
+        let transitioned = wasAccessory || NSApp.activationPolicy() != .regular
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate(ignoringOtherApps: true)
         if let target = window ?? mainWindow {
             if target.isMiniaturized { target.deminiaturize(nil) }
             target.makeKeyAndOrderFront(nil)
+            if transitioned {
+                // Re-assert focus on the next runloop turn after WindowServer
+                // acknowledges the .accessory -> .regular transition.
+                DispatchQueue.main.async {
+                    NSApp.activate(ignoringOtherApps: true)
+                    target.makeKeyAndOrderFront(nil)
+                }
+            }
         }
     }
 
@@ -168,6 +177,7 @@ enum Mac {
         if let parent = sheetParent {
             alert.beginSheetModal(for: parent, completionHandler: finish)
         } else {
+            NSApp.activate(ignoringOtherApps: true)
             finish(alert.runModal())
         }
     }

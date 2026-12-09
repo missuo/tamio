@@ -147,13 +147,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     func showMainWindow() {
         guard let window else { return }
+        // Switch back to .regular before showing the window so macOS restores
+        // the Dock icon and brings the window cleanly to the front.
+        let wasAccessory = NSApp.activationPolicy() != .regular
+        if wasAccessory { Mac.setAccessory(false) }
         if window.isMiniaturized {
             window.deminiaturize(nil)
         } else if !window.isVisible {
             showWindow(nil)
         }
-        Mac.activate(window: window)
+        Mac.activate(window: window, wasAccessory: wasAccessory)
         AppDelegate.shared?.windowDidAppear()
+        (currentActiveController as? TamioPageController)?.pageDidBecomeActive()
         checkAgreementIfNeeded()
     }
 

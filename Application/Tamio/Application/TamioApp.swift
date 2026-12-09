@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Mac.mayTerminate = { AppDelegate.shared.mayTerminate() }
         Mac.openApp = { MainWindow.show() }
         observeWindows()
+        AppStatusItem.shared.start()
         MenubarTool.shared.restore()
         MainWindow.show()
         #if DEBUG
@@ -333,6 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateWindowStatus()
     }
 
+    private var hasMenubarPresence: Bool {
+        AppStatusItem.shared.isInstalled || MenubarTool.shared.hasCat
+    }
+
     private func enterBackgroundResidency(closing: NSWindow?) {
         for context in TerminalManager.shared.sessionContexts {
             context.termInterface.setActive(false)
@@ -342,12 +347,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if TransferQueue.shared.active.isEmpty {
             FileTransferManager.shared.closeAll()
         }
-        Mac.setAccessory(!Mac.hasVisibleWindow(excluding: closing) && MenubarTool.shared.hasCat)
+        Mac.setAccessory(!Mac.hasVisibleWindow(excluding: closing) && hasMenubarPresence)
     }
 
     func updateWindowStatus() {
         let visible = Mac.hasVisibleWindow
         LiveStatusCenter.shared.setWindowVisible(visible)
-        Mac.setAccessory(!visible && MenubarTool.shared.hasCat)
+        Mac.setAccessory(!visible && hasMenubarPresence)
     }
 }
