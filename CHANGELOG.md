@@ -13,6 +13,8 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-09
+
 ### Added
 - **Menu bar icon and Dock-free background residency on macOS.** Tamio now shows a persistent icon in the macOS menu bar with quick access to Open Tamio, New Local Terminal, active Sessions, Servers, Settings, and Quit Tamio. Closing the main window hides Tamio from the Dock while keeping open terminals, port forwards, and the MCP server running in the background; reopening from the menu bar restores the window and Dock icon.
 - **Multi-select and quick session closing on iOS and iPadOS.** Home and Servers on iPhone and iPad now support Select mode (and two-finger pan selection on Servers) with batch Open Terminal and Delete actions, server cards and rows show country flags, iPad sidebar session rows include a direct close (`×`) button, and the iPhone Sessions tab adds a Close All action.

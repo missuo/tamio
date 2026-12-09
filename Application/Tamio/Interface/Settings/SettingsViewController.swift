@@ -375,7 +375,7 @@ private enum SettingsHostSections {
 
     static func makeAcknowledgements() -> NSView {
         divided([
-            RXFormRowView(title: String(localized: "Contributors"), description: "@mizorewww · @missuo · @Lakr233 · @sarkrui · @SukkaW · @thedavidweng · @delete-cloud · @FahimFBA · @pengpercy · @NyaMisty · @FaiChou", control: NSView()),
+            RXFormRowView(title: String(localized: "Contributors"), description: "@mizorewww · @missuo · @Lakr233 · @sarkrui · @delete-cloud · @SukkaW · @thedavidweng · @FahimFBA · @pengpercy · @NyaMisty · @FaiChou", control: NSView()),
             RXFormRowView(title: String(localized: "Based on"), description: "mizorewww/catussh · Lakr233/Rayon", control: NSView()),
             RXFormRowView(title: String(localized: "Originally created by"), description: "Lakr Aream (@Lakr233) with @__oquery, @zlind0, @unixzii, @82flex and @xnth97. This version is not affiliated with or endorsed by them.", control: NSView()),
             RXFormRowView(title: String(localized: "Terminal"), description: String(localized: "Ghostty, its configuration catalog and app icon presets (MIT, Ghostty contributors)."), control: NSView()),

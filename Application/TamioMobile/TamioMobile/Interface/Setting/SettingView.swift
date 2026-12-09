@@ -293,7 +293,7 @@ final class SettingsViewController: UITableViewController {
             cell.selectionStyle = .none
             var cfg = UIListContentConfiguration.subtitleCell()
             cfg.text = String(localized: "Contributors")
-            cfg.secondaryText = "@mizorewww · @missuo · @Lakr233 · @sarkrui · @SukkaW · @thedavidweng · @delete-cloud · @FahimFBA · @pengpercy · @NyaMisty · @FaiChou"
+            cfg.secondaryText = "@mizorewww · @missuo · @Lakr233 · @sarkrui · @delete-cloud · @SukkaW · @thedavidweng · @FahimFBA · @pengpercy · @NyaMisty · @FaiChou"
             cfg.secondaryTextProperties.numberOfLines = 0
             cell.contentConfiguration = cfg
 

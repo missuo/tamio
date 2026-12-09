@@ -25,7 +25,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     # The same version as the Mac app: one changelog, one release.
-    MARKETING_VERSION: "0.2.13"
+    MARKETING_VERSION: "0.3.3"
     CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     DEVELOPMENT_TEAM: NCFNX3LJ83
 targets:
