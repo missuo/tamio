@@ -13,6 +13,12 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-08
+
+### Fixed
+- **Home and Snippets card grids resize cleanly without extra gaps.** Replaced `NSCollectionViewFlowLayout` with a deterministic grid layout that tracks the scroll view's live width on window enlarge/shrink, added balanced bottom padding on Home server cards, and moved Home and Monitor scroll areas below the toolbar so scrolled content never bleeds behind toolbar controls.
+- **Monitor, Identities, and Port Forward layouts align edge-to-edge.** Replaced loose `NSStackView` column sizing in Monitor and Identities with explicit Auto Layout constraints so every card fills its column cleanly, restored visible progress bar tracks and Y-axis label margins in Monitor charts, vertically centered Port Forward table rows, and added padding to `RXTagView` so tags like `Local` are never clipped.
+
 ## [0.3.0] - 2026-12-08
 
 ### Changed
