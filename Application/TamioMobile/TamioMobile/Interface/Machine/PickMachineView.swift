@@ -2,129 +2,100 @@
 //  PickMachineView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/4.
+//  Pure UIKit server picker sheet (single or multi select).
 //
 
+import TamioDesign
 import TamioModule
-import SwiftUI
+import UIKit
 
-struct PickMachineView: View {
-    @ObservedObject var store = TamioStore.shared
+@MainActor
+final class PickMachineViewController: UITableViewController, UISearchResultsUpdating {
+    private let canSelectMany: Bool
+    private let onComplete: ([RDMachine.ID]) -> Void
+    private var selected: Set<RDMachine.ID> = []
+    private var allMachines: [RDMachine] = []
+    private var filtered: [RDMachine] = []
+    private var searchText = ""
 
-    let canSelectMany: Bool
-
-    @Binding var selection: [RDMachine.ID]
-    @State var rawSelection: [RDMachine.ID] = []
-
-    init(selection: Binding<[RDMachine.ID]>, canSelectMany: Bool = true) {
-        _selection = selection
+    init(canSelectMany: Bool = true, completion: @escaping ([RDMachine.ID]) -> Void) {
         self.canSelectMany = canSelectMany
+        onComplete = completion
+        super.init(style: .insetGrouped)
+        title = canSelectMany ? String(localized: "Select Servers") : String(localized: "Select Server")
     }
 
-    private var completion: (([RDMachine.ID]) -> Void)?
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 
-    /// MAKE SURE THIS VIEW IS NOT DISMISSABLE BY DRAG
-    /// - Parameter completion: only called when touch checkmark button
-    init(completion: @escaping (([RDMachine.ID]) -> Void), canSelectMany: Bool = true) {
-        self.completion = completion
-        self.canSelectMany = canSelectMany
-        _selection = Binding<[RDMachine.ID]> { [] } set: { _ in }
-    }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "m")
 
-    @Environment(\.dismiss) private var dismiss
-
-    var selectionFooter: String {
-        rawSelection
-            .map { store.machineGroup[$0].name }
-            .joined(separator: " ")
-    }
-
-    var body: some View {
-        List {
-            Section {
-                if rawSelection.isEmpty {
-                    Label("Not Selected", systemImage: "questionmark.square.dashed")
-                } else {
-                    Label("\(rawSelection.count) Selected", systemImage: "server.rack")
-                }
-            } header: {
-                RXSectionHeader("Selected")
-            } footer: {
-                if !selectionFooter.isEmpty {
-                    Text(selectionFooter)
-                } else {
-                    Text("<Not Available>")
-                }
-            }
-
-            Section {
-                if store.machineGroup.machines.isEmpty {
-                    Label("No servers yet", systemImage: "questionmark.square.dashed")
-                } else {
-                    ForEach(store.machineGroup.machines) { machine in
-                        Button {
-                            toggleSelection(for: machine.id)
-                        } label: {
-                            Label(machine.shortDescription(), systemImage: sysImage(for: machine))
-                        }
-                    }
-                }
-            } header: {
-                RXSectionHeader("Servers")
-            }
-
-            Section {
-                Button {
-                    rawSelection = []
-                } label: {
-                    Label("Clear Selection", systemImage: "xmark")
-                }
-                .disabled(rawSelection.isEmpty)
-            }
-        }
-        .rxGroupedList()
-        .navigationTitle("Choose Servers")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    dismiss()
-                    completion?(rawSelection)
-                } label: {
-                    Text("Save").bold()
-                }
-            }
-        }
-        .onChange(of: rawSelection) { newValue in
-            selection = newValue
-        }
-    }
-
-    func sysImage(for machine: RDMachine) -> String {
-        if rawSelection.contains(machine.id) {
-            return "circle.fill"
-        }
-        return "circle.dashed"
-    }
-
-    func toggleSelection(for mid: RDMachine.ID) {
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelTapped))
         if canSelectMany {
-            if let index = rawSelection.firstIndex(of: mid) {
-                rawSelection.remove(at: index)
-            } else {
-                rawSelection.append(mid)
-            }
-        } else {
-            rawSelection = [mid]
+            navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(doneTapped))
         }
-    }
-}
 
-struct PickMachineView_Previews: PreviewProvider {
-    static var previews: some View {
-        createPreview { AnyView(
-            PickMachineView { result in
-                debugPrint(result)
-            }
-        ) }
+        let search = UISearchController(searchResultsController: nil)
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchResultsUpdater = self
+        search.searchBar.placeholder = String(localized: "Search servers")
+        navigationItem.searchController = search
+
+        allMachines = TamioStore.shared.machineGroup.machines.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        applyFilter()
+    }
+
+    private func applyFilter() {
+        filtered = searchText.isEmpty ? allMachines : allMachines.filter { $0.isQualifiedForSearch(text: searchText) }
+        tableView.backgroundView = filtered.isEmpty
+            ? RXUIEmptyStateView(icon: "server.rack", title: String(localized: "No servers"), message: "")
+            : nil
+        tableView.reloadData()
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        searchText = searchController.searchBar.text ?? ""
+        applyFilter()
+    }
+
+    @objc private func cancelTapped() {
+        dismiss(animated: true) { [onComplete] in onComplete([]) }
+    }
+
+    @objc private func doneTapped() {
+        let result = Array(selected)
+        dismiss(animated: true) { [onComplete] in onComplete(result) }
+    }
+
+    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { filtered.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "m", for: indexPath)
+        let m = filtered[indexPath.row]
+        var cfg = UIListContentConfiguration.subtitleCell()
+        cfg.text = m.name
+        cfg.secondaryText = "\(m.remoteAddress):\(m.remotePort)"
+        cfg.secondaryTextProperties.color = .rxInkSecondary
+        cfg.secondaryTextProperties.font = .rxCode
+        cell.contentConfiguration = cfg
+        cell.accessoryType = selected.contains(m.id) ? .checkmark : .none
+        cell.backgroundColor = .rxSurface
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let m = filtered[indexPath.row]
+        if canSelectMany {
+            if selected.contains(m.id) { selected.remove(m.id) } else { selected.insert(m.id) }
+            tableView.reloadRows(at: [indexPath], with: .none)
+        } else {
+            dismiss(animated: true) { [onComplete] in onComplete([m.id]) }
+        }
     }
 }

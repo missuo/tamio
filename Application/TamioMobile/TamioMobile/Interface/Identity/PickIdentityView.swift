@@ -2,111 +2,71 @@
 //  PickIdentityView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/3.
+//  Pure UIKit identity picker sheet.
 //
 
+import TamioDesign
 import TamioModule
-import SwiftUI
+import UIKit
 
-struct PickIdentityView: View {
-    @ObservedObject var store = TamioStore.shared
+@MainActor
+final class PickIdentityViewController: UITableViewController {
+    private let onSelect: (RDIdentity.ID?) -> Void
+    private var identities: [RDIdentity] = []
 
-    @Binding var selection: RDIdentity.ID?
-    @State var rawSelection: RDIdentity.ID? = nil
-
-    init(selection: Binding<RDIdentity.ID?>) {
-        _selection = selection
+    init(completion: @escaping (RDIdentity.ID?) -> Void) {
+        onSelect = completion
+        super.init(style: .insetGrouped)
+        title = String(localized: "Select Identity")
     }
 
-    private var completion: ((RDIdentity.ID?) -> Void)?
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 
-    /// MAKE SURE THIS VIEW IS NOT DISMISSABLE BY DRAG
-    /// - Parameter completion: only called when touch checkmark button
-    init(completion: @escaping ((RDIdentity.ID?) -> Void)) {
-        self.completion = completion
-        _selection = Binding<RDIdentity.ID?> { nil } set: { _ in }
-    }
-
-    @Environment(\.dismiss) private var dismiss
-
-    @State var openCreate: Bool = false
-
-    var body: some View {
-        List {
-            Section {
-                if let sid = rawSelection {
-                    Label(
-                        store
-                            .identityGroup[sid]
-                            .shortDescription(),
-                        systemImage: "person"
-                    )
-                } else {
-                    Label("Not Selected", systemImage: "questionmark.square.dashed")
-                }
-            } header: {
-                RXSectionHeader("Selected Identity")
-            }
-
-            Section {
-                Button {
-                    openCreate = true
-                } label: {
-                    Label("Create New Identity", systemImage: "arrow.right")
-                }
-                .background(
-                    NavigationLink(isActive: $openCreate) {
-                        EditIdentityView()
-                    } label: {
-                        Group {}
-                    }
-                )
-                ForEach(
-                    store
-                        .identityGroup
-                        .identities
-                ) { identity in
-                    Button {
-                        rawSelection = identity.id
-                    } label: {
-                        Label(identity.shortDescription(), systemImage: "person")
-                    }
-                }
-            } header: {
-                RXSectionHeader("Available Identities")
-            }
-
-            Section {
-                Button {
-                    rawSelection = nil
-                } label: {
-                    Label("Clear Selection", systemImage: "xmark")
-                }
-                .disabled(rawSelection == nil)
-            }
-        }
-        .rxGroupedList()
-        .navigationTitle("Choose Identity")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    dismiss()
-                    completion?(rawSelection)
-                } label: {
-                    Text("Save").bold()
-                }
-            }
-        }
-        .onChange(of: rawSelection) { newValue in
-            selection = newValue
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "id")
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelTapped))
+        identities = TamioStore.shared.identityGroup.shared.sorted {
+            $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
         }
     }
-}
 
-struct PickIdentityView_Previews: PreviewProvider {
-    @State static var selection: RDIdentity.ID? = nil
+    @objc private func cancelTapped() {
+        dismiss(animated: true) { [onSelect] in onSelect(nil) }
+    }
 
-    static var previews: some View {
-        createPreview { AnyView(PickIdentityView(selection: $selection)) }
+    override func numberOfSections(in _: UITableView) -> Int { 2 }
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? 1 : identities.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "id", for: indexPath)
+        cell.backgroundColor = .rxSurface
+        if indexPath.section == 0 {
+            var cfg = cell.defaultContentConfiguration()
+            cfg.text = String(localized: "Automatic")
+            cfg.image = UIImage(systemName: "sparkles")
+            cfg.imageProperties.tintColor = .rxAccent
+            cell.contentConfiguration = cfg
+        } else {
+            let id = identities[indexPath.row]
+            var cfg = UIListContentConfiguration.subtitleCell()
+            cfg.text = id.displayName
+            cfg.secondaryText = id.shortDescription()
+            cfg.secondaryTextProperties.color = .rxInkSecondary
+            cfg.image = UIImage(systemName: "key.fill")
+            cfg.imageProperties.tintColor = .rxAccent
+            cell.contentConfiguration = cfg
+        }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let chosen: RDIdentity.ID? = indexPath.section == 0 ? nil : identities[indexPath.row].id
+        dismiss(animated: true) { [onSelect] in onSelect(chosen) }
     }
 }

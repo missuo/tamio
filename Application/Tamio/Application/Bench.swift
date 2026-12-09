@@ -15,7 +15,6 @@
     import TamioDesign
     import TamioModule
     import TamioTerminal
-import SwiftUI
     import AppKit
 
     extension Notification.Name {
@@ -39,6 +38,9 @@ import SwiftUI
     enum Bench {
         static func runIfRequested() {
             if ProcessInfo.processInfo.environment["TAMIO_BENCH_ICONS"] != nil { NSLog("BENCH icons %@", RXIcon.diagnosis) }
+            if let demoRaw = ProcessInfo.processInfo.environment["TAMIO_PREVIEW_DEMO"], let count = Int(demoRaw) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { installDemoData(count: count) }
+            }
             if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_FILES"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { await previewFiles() } }
             }
@@ -289,17 +291,9 @@ import SwiftUI
             }
         }
 
-        /// The width of the split view's first pane, 0 when the sidebar is away.
+        /// The sidebar's visible width on screen (0 when collapsed).
         private static func sidebarWidth() -> CGFloat {
-            func split(in view: NSView) -> NSSplitView? {
-                if let split = view as? NSSplitView { return split }
-                for child in view.subviews { if let found = split(in: child) { return found } }
-                return nil
-            }
-            guard let content = Mac.mainWindow?.contentView, let split = split(in: content),
-                  let first = split.arrangedSubviews.first
-            else { return -1 }
-            return split.isSubviewCollapsed(first) ? 0 : first.frame.width
+            MainWindowController.shared.currentSidebarWidth
         }
 
         private static func logPanes(_ delay: Double) {
@@ -357,6 +351,73 @@ import SwiftUI
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { logPanes(delay) } }
                 }
             }
+        }
+
+        /// Populates an isolated demo store with realistic servers, live status
+        /// previews, identities, snippets, and port forwards for interactive UI review.
+        static func installDemoData(count: Int) {
+            let store = TamioStore.shared
+            LiveStatusCenter.shared.isEnabled = true
+
+            if store.identityGroup.shared.isEmpty {
+                var id1 = RDIdentity(username: "root", privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\ndemo\n-----END OPENSSH PRIVATE KEY-----", publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoProdKey prod@tamio", comment: "Production deploy key", group: "Production", authenticAutomatically: true)
+                id1.name = "prod-ed25519"
+                var id2 = RDIdentity(username: "ubuntu", privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\ndemo\n-----END OPENSSH PRIVATE KEY-----", publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoStageKey staging@tamio", comment: "Staging access key", group: "Staging", authenticAutomatically: true)
+                id2.name = "staging-key"
+                var id3 = RDIdentity(username: "admin", password: "demo-password", comment: "Edge jump host", group: "Edge", authenticAutomatically: false)
+                id3.name = "edge-admin"
+                store.identityGroup.insert(id1)
+                store.identityGroup.insert(id2)
+                store.identityGroup.insert(id3)
+            }
+
+            if store.machineGroup.machines.isEmpty {
+                let templates: [(String, String, String, String)] = [
+                    ("prod-web-01", "10.0.1.11", "Production", "Primary nginx ingress (Tokyo)"),
+                    ("prod-web-02", "10.0.1.12", "Production", "Secondary nginx ingress (Tokyo)"),
+                    ("prod-db-01", "10.0.2.21", "Production", "PostgreSQL 17 primary"),
+                    ("prod-redis-01", "10.0.2.31", "Production", "Redis cluster node 1"),
+                    ("gpu-train-01", "10.0.4.10", "Production", "8x H100 training node"),
+                    ("staging-api-01", "10.1.1.15", "Staging", "API preview environment"),
+                    ("staging-worker", "10.1.1.22", "Staging", "Background job runner"),
+                    ("staging-db", "10.1.2.10", "Staging", "Staging PostgreSQL"),
+                    ("edge-sg-01", "198.51.100.14", "Edge", "Singapore WireGuard relay"),
+                    ("edge-fra-01", "198.51.100.28", "Edge", "Frankfurt CDN node"),
+                    ("edge-sjc-01", "198.51.100.42", "Edge", "San Jose PoP"),
+                    ("build-mac-01", "192.168.10.50", "Edge", "CI macOS runner"),
+                ]
+                let identities = store.identityGroup.shared
+                for idx in 0 ..< max(1, count) {
+                    let t = templates[idx % templates.count]
+                    let name = idx < templates.count ? t.0 : "\(t.0)-\(idx + 1)"
+                    let addr = idx < templates.count ? t.1 : "10.2.\(idx / 250).\(idx % 250 + 1)"
+                    var m = RDMachine(remoteAddress: addr, remotePort: "22", name: name, group: t.2, comment: t.3)
+                    if let firstID = identities.first?.id { m.associatedIdentity = firstID.uuidString }
+                    store.machineGroup.insert(m)
+                }
+            }
+
+            if store.snippetGroup.snippets.isEmpty {
+                let sampleSnippets: [(String, String, String, String, String)] = [
+                    ("Disk Usage", "Checks", "Show mounted filesystems", "df -hT | grep -v tmpfs", "externaldrive"),
+                    ("Docker Status", "Ops", "List running containers & resource usage", "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'", "shippingbox"),
+                    ("Nginx Reload", "Ops", "Test config and reload gracefully", "sudo nginx -t && sudo systemctl reload nginx", "arrow.clockwise"),
+                    ("Tail Syslog", "Checks", "Follow recent system journal entries", "journalctl -n 100 -f --no-pager", "doc.text"),
+                ]
+                for (name, group, comment, code, sym) in sampleSnippets {
+                    var s = RDSnippet(name: name, group: group, code: code, comment: comment)
+                    s.setSFAvatar(sfSymbol: sym)
+                    store.snippetGroup.insert(s)
+                }
+            }
+
+            if store.portForwardGroup.forwards.isEmpty, let first = store.machineGroup.machines.first {
+                store.portForwardGroup.insert(RDPortForward(forwardOrientation: .listenLocal, bindPort: 5432, targetHost: "127.0.0.1", targetPort: 5432, usingMachine: first.id))
+                store.portForwardGroup.insert(RDPortForward(forwardOrientation: .listenLocal, bindPort: 6379, targetHost: "127.0.0.1", targetPort: 6379, usingMachine: first.id))
+                store.portForwardGroup.insert(RDPortForward(forwardOrientation: .listenRemote, bindPort: 8080, targetHost: "127.0.0.1", targetPort: 3000, usingMachine: first.id))
+            }
+
+            LiveStatusCenter.shared.installPreviews()
         }
 
         static func report(_ name: String, _ samples: [Double]) {

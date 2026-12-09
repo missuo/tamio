@@ -2,176 +2,162 @@
 //  SnippetExecuteView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/4.
+//  Pure UIKit batch snippet execution view with live native Ghostty terminals.
 //
 
-import NSRemoteShell
+import Combine
+import TamioDesign
 import TamioModule
-import SwiftUI
 import TamioTerminal
+import UIKit
 
-struct SnippetExecuteView: View {
-    @ObservedObject var context: SnippetExecuteContext
-    @Environment(\.dismiss) private var dismiss
+@MainActor
+final class SnippetExecuteViewController: UIViewController {
+    private let context: SnippetExecuteContext
+    private var cancellables = Set<AnyCancellable>()
 
-    @State var widthInstructor: CGSize = .init()
+    private let statusLabel = UILabel.rxLabel("", font: .rxBodyStrong, color: .rxInk)
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let scrollView = UIScrollView()
+    private let terminalsStack = UIStackView()
+    private var cardWidthConstraints: [NSLayoutConstraint] = []
+    private var stopButtons: [UUID: UIButton] = [:]
 
-    var terminalWidth: CGFloat {
-        if context.machineGroup.count == 1 {
-            return CGFloat(widthInstructor.width)
-        }
-        if widthInstructor.width < 300 {
-            return 250
-        }
-        if widthInstructor.width > 500 {
-            return 500
-        }
-        return CGFloat(widthInstructor.width)
+    init(context: SnippetExecuteContext) {
+        self.context = context
+        super.init(nibName: nil, bundle: nil)
+        title = "Snippet - " + context.snippet.name
     }
 
-    var body: some View {
-        Group {
-            if context.interfaceAllocated {
-                contentView
-            } else {
-                ProgressView().expended()
-            }
-        }
-        .padding(.horizontal)
-        .padding(.bottom)
-        .onAppear {
-            guard !context.interfaceAllocated else {
-                return
-            }
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "xmark"),
+            style: .plain,
+            target: self,
+            action: #selector(terminateTapped)
+        )
+
+        let headerCard = RXUICardView(cornerRadius: RX.Radius.lg)
+        progressBar.tintColor = .rxAccentSolid
+        let headStack = UIStackView(arrangedSubviews: [statusLabel, progressBar])
+        headStack.axis = .vertical
+        headStack.spacing = 8
+        headerCard.addSubview(headStack)
+        headStack.rxPinEdges(to: headerCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        terminalsStack.axis = .horizontal
+        terminalsStack.spacing = 12
+        terminalsStack.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(terminalsStack)
+
+        view.addSubview(headerCard)
+        view.addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            headerCard.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            headerCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            headerCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+
+            scrollView.topAnchor.constraint(equalTo: headerCard.bottomAnchor, constant: 12),
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+
+            terminalsStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            terminalsStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            terminalsStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            terminalsStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            terminalsStack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+        ])
+
+        buildTerminalCards()
+
+        context.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshProgress() }
+            .store(in: &cancellables)
+
+        if !context.interfaceAllocated {
             context.beginBootstrap()
         }
-        .navigationTitle("Snippet - " + context.snippet.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Button {
-                if context.running.isEmpty {
-                    dismiss()
-                    return
-                } else {
-                    UIBridge.requiresConfirmation(
-                        message: "Process in progress, terminate them all?"
-                    ) { yes in
-                        if yes {
-                            for machine in context.machineGroup {
-                                context.close(for: machine.id)
-                            }
-                            dismiss()
-                        }
-                    }
-                }
-            } label: {
-                Label("Terminate", systemImage: "xmark")
-            }
+        refreshProgress()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let available = max(260, scrollView.bounds.width)
+        let cardW: CGFloat = context.machineGroup.count == 1 ? available : min(500, max(280, available * 0.88))
+        for c in cardWidthConstraints { c.constant = cardW }
+    }
+
+    private func buildTerminalCards() {
+        for idx in 0 ..< context.machineGroup.count {
+            let machine = context.machineGroup[idx]
+            let card = RXUICardView(cornerRadius: RX.Radius.lg)
+
+            let nameLbl = UILabel.rxLabel(machine.name, font: .rxBodyStrong, color: .rxInk)
+            var stopCfg = UIButton.Configuration.plain()
+            stopCfg.image = UIImage(systemName: "xmark")
+            stopCfg.baseForegroundColor = .rxDanger
+            stopCfg.buttonSize = .small
+            let stopBtn = UIButton(configuration: stopCfg, primaryAction: UIAction { [weak self] _ in
+                self?.context.close(for: machine.id)
+            })
+            stopButtons[machine.id] = stopBtn
+
+            let top = UIStackView(arrangedSubviews: [nameLbl, UIView(), stopBtn])
+            top.axis = .horizontal
+            top.alignment = .center
+
+            let termView = context.terminalGroup[idx].makeNativeUIKitContainerView()
+            termView.translatesAutoresizingMaskIntoConstraints = false
+
+            let col = UIStackView(arrangedSubviews: [top, RXUIHairlineView(), termView])
+            col.axis = .vertical
+            col.spacing = 8
+            card.addSubview(col)
+            col.rxPinEdges(to: card, insets: UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+
+            let wConstraint = card.widthAnchor.constraint(equalToConstant: 320)
+            wConstraint.isActive = true
+            cardWidthConstraints.append(wConstraint)
+            terminalsStack.addArrangedSubview(card)
         }
     }
 
-    var contentView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            GeometryReader { r in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(0 ..< context.machineGroup.count, id: \.self) { idx in
-                            makeView(for: idx)
-                        }
-                    }
-                }
-                .onChange(of: r.size) { newValue in
-                    widthInstructor = newValue
-                }
-            }
-            .expended()
+    private func refreshProgress() {
+        let total = max(1, context.totalProgress)
+        progressBar.setProgress(context.completedProgress / total, animated: true)
+        if context.running.isEmpty {
+            statusLabel.text = context.hasError
+                ? String(localized: "Execution Complete (with errors)")
+                : String(localized: "Execution Complete")
+            statusLabel.textColor = context.hasError ? .rxWarning : .rxSuccess
+        } else {
+            statusLabel.text = String(localized: "Running on \(context.running.count) server(s)…")
+            statusLabel.textColor = .rxInk
+        }
+        for m in context.completed {
+            stopButtons[m.id]?.isEnabled = false
         }
     }
 
-    var header: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 5) {
-                if context.running.isEmpty {
-                    Image(
-                        systemName: context.hasError
-                            ? "checkmark.circle.trianglebadge.exclamationmark" : "checkmark.circle.fill"
-                    )
-                    .foregroundColor(
-                        context.hasError
-                            ? .orange : .green
-                    )
-                    .font(.system(.headline, design: .rounded))
-                    .frame(maxWidth: .infinity)
-                } else {
-                    runningItems
-                }
-                ProgressView(
-                    context.running.isEmpty ? "Execution Complete" : "Execution In Progress",
-                    value: context.completedProgress,
-                    total: context.totalProgress
-                )
-                .animation(.interactiveSpring(), value: context.completedProgress)
-                .font(.system(.headline, design: .rounded))
-                .frame(maxWidth: .infinity)
-            }
+    @objc private func terminateTapped() {
+        if context.running.isEmpty {
+            dismiss(animated: true)
+            return
         }
-        .animation(.interactiveSpring(), value: context.running)
-        .padding()
-        .background(
-            Color(UIColor.systemGray6)
-                .cornerRadius(8)
-        )
-    }
-
-    var runningItems: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "play.fill")
-            Spacer()
-                .frame(width: 2, height: 0)
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(context.running) { machine in
-                        Text(machine.name)
-                            .padding(4)
-                            .background(
-                                Color.accentColor
-                                    .opacity(0.1)
-                                    .cornerRadius(4)
-                            )
-                            .padding(4)
-                    }
-                }
-            }
-            Text("\(context.running.count)")
+        UIBridge.requiresConfirmation(message: String(localized: "Process in progress, terminate them all?")) { [weak self] yes in
+            guard let self, yes else { return }
+            for m in self.context.machineGroup { self.context.close(for: m.id) }
+            self.dismiss(animated: true)
         }
-        .animation(.interactiveSpring(), value: context.running)
-        .font(.system(.subheadline, design: .rounded))
-    }
-
-    func makeView(for idx: Int) -> some View {
-        VStack(alignment: .center, spacing: 8) {
-            HStack {
-                Label(context.machineGroup[idx].name, systemImage: "arrow.right")
-                    .font(.system(.headline, design: .rounded))
-                Spacer()
-                Button {
-                    context.close(for: context.machineGroup[idx].id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .foregroundColor(.red)
-                }
-                .disabled(context.completed.contains(context.machineGroup[idx]))
-            }
-            Divider()
-            context.terminalGroup[idx]
-        }
-        .expended()
-        .padding(12)
-        .background(
-            Color(UIColor.systemGray6)
-                .cornerRadius(8)
-        )
-        .frame(width: terminalWidth)
     }
 }

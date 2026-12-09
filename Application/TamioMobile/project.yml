@@ -1,4 +1,4 @@
-# The iOS and iPadOS app: SwiftUI on UIKit, sharing TamioModule, the Ghostty
+# The iOS and iPadOS app: pure UIKit, sharing TamioModule, the Ghostty
 # terminal and the status views with the Mac app. Regenerate the project
 # with: xcodegen generate
 name: TamioMobile
@@ -14,14 +14,13 @@ options:
   groupSortPosition: top
 packages:
   TamioModule: { path: ../../Foundation/TamioModule }
+  TamioDesign: { path: ../../Foundation/TamioDesign }
   TamioTerminal: { path: ../../Foundation/TamioTerminal }
   MachineStatus: { path: ../../Foundation/MachineStatus }
   MachineStatusView: { path: ../../Foundation/MachineStatusView }
-  SymbolPicker: { path: ../../Foundation/SymbolPicker }
   SPIndicator: { path: ../../Foundation/SPIndicator }
   StripedTextTable: { path: ../../Foundation/StripedTextTable }
   TamioEditor: { path: ../../Foundation/TamioEditor }
-  CodeMirrorUI: { path: ../../External/CodeMirrorUI }
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -76,15 +75,13 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: sb.moe.tamio
     dependencies:
       - package: TamioModule
+      - package: TamioDesign
       - package: TamioTerminal
       - package: MachineStatus
       - package: MachineStatusView
-      - package: SymbolPicker
       - package: SPIndicator
       - package: StripedTextTable
       - package: TamioEditor
-      - package: CodeMirrorUI
-        product: CodeEditorUI
 schemes:
   TamioMobile:
     build:

@@ -131,3 +131,163 @@ struct RemoteClipboardSettings: View {
         ) { RemoteClipboardSettings() }
     }
 }
+
+#if os(macOS)
+    import AppKit
+    import Combine
+
+    @MainActor
+    final class RemoteClipboardNoticeBarNSView: NSView {
+        private let card = RXCardView(cornerRadius: RX.Radius.lg, glassy: true)
+        private var cancellable: AnyCancellable?
+
+        init(notice: RemoteClipboardNotice) {
+            super.init(frame: .zero)
+            isHidden = !notice.shown
+            alphaValue = notice.shown ? 1 : 0
+
+            let icon = NSImageView()
+            icon.image = RXIcon.nsImage("doc.on.clipboard", pointSize: 14, weight: .regular)
+            icon.contentTintColor = .rxInkSecondary
+            icon.translatesAutoresizingMaskIntoConstraints = false
+
+            let text = NSTextField.rxLabel(
+                ConfigLayout.tr("terminal.clipboard.blocked", default: "Blocked a program from copying to the clipboard"),
+                font: .rxBody,
+                color: .rxInk,
+                wraps: true
+            )
+
+            let allow = RXButton(
+                title: ConfigLayout.tr("terminal.clipboard.allow_once", default: "Allow Once"),
+                kind: .bordered,
+                size: .small
+            ) { notice.allowOnce() }
+
+            let close = RXButton(
+                title: ConfigLayout.tr("terminal.clipboard.close", default: "Close"),
+                systemImage: "xmark",
+                kind: .plain,
+                size: .small,
+                iconOnly: true
+            ) { notice.close() }
+
+            let stack = NSStackView(views: [icon, text, allow, close])
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = RX.Space.s3
+            stack.translatesAutoresizingMaskIntoConstraints = false
+
+            card.translatesAutoresizingMaskIntoConstraints = false
+            card.toolTip = ConfigLayout.tr(
+                "terminal.clipboard.help",
+                default: "A program asked to copy text with OSC 52. Settings › Mouse & Clipboard can allow it every time."
+            )
+            card.addSubview(stack)
+            addSubview(card)
+            NSLayoutConstraint.activate([
+                card.topAnchor.constraint(equalTo: topAnchor),
+                card.bottomAnchor.constraint(equalTo: bottomAnchor),
+                card.leadingAnchor.constraint(equalTo: leadingAnchor),
+                card.trailingAnchor.constraint(equalTo: trailingAnchor),
+                stack.topAnchor.constraint(equalTo: card.topAnchor, constant: RX.Space.s2),
+                stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -RX.Space.s2),
+                stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: RX.Space.s3),
+                stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -RX.Space.s2),
+            ])
+
+            cancellable = notice.$shown
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] shown in
+                    self?.setVisible(shown)
+                }
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { nil }
+
+        private func setVisible(_ shown: Bool) {
+            if shown { isHidden = false }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                animator().alphaValue = shown ? 1 : 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    if !shown { self?.isHidden = true }
+                }
+            }
+        }
+    }
+#else
+    import Combine
+    import UIKit
+
+    @MainActor
+    final class RemoteClipboardNoticeBarUIView: UIView {
+        private let card = RXUICardView(cornerRadius: RX.Radius.lg)
+        private var cancellable: AnyCancellable?
+
+        init(notice: RemoteClipboardNotice) {
+            super.init(frame: .zero)
+            isHidden = !notice.shown
+            alpha = notice.shown ? 1 : 0
+
+            let icon = UIImageView(image: UIImage(systemName: "doc.on.clipboard"))
+            icon.tintColor = .rxInkSecondary
+            icon.contentMode = .scaleAspectFit
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                icon.widthAnchor.constraint(equalToConstant: 18),
+                icon.heightAnchor.constraint(equalToConstant: 18),
+            ])
+
+            let label = UILabel.rxLabel(
+                ConfigLayout.tr("terminal.clipboard.blocked", default: "Blocked a program from copying to the clipboard"),
+                font: .rxHelp,
+                color: .rxInk,
+                lines: 0
+            )
+
+            var allowCfg = UIButton.Configuration.bordered()
+            allowCfg.title = ConfigLayout.tr("terminal.clipboard.allow_once", default: "Allow Once")
+            allowCfg.buttonSize = .small
+            let allowBtn = UIButton(configuration: allowCfg, primaryAction: UIAction { _ in notice.allowOnce() })
+            allowBtn.setContentHuggingPriority(.required, for: .horizontal)
+            allowBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            var closeCfg = UIButton.Configuration.plain()
+            closeCfg.image = UIImage(systemName: "xmark")
+            closeCfg.buttonSize = .small
+            let closeBtn = UIButton(configuration: closeCfg, primaryAction: UIAction { _ in notice.close() })
+            closeBtn.setContentHuggingPriority(.required, for: .horizontal)
+
+            let stack = UIStackView(arrangedSubviews: [icon, label, allowBtn, closeBtn])
+            stack.axis = .horizontal
+            stack.alignment = .center
+            stack.spacing = RX.Space.s2
+            stack.translatesAutoresizingMaskIntoConstraints = false
+
+            card.addSubview(stack)
+            stack.rxPinEdges(to: card, insets: UIEdgeInsets(top: RX.Space.s2, left: RX.Space.s3, bottom: RX.Space.s2, right: RX.Space.s2))
+            addSubview(card)
+            card.rxPinEdges(to: self)
+
+            cancellable = notice.$shown
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] shown in
+                    guard let self else { return }
+                    if shown {
+                        self.isHidden = false
+                        UIView.animate(withDuration: 0.16) { self.alpha = 1 }
+                    } else {
+                        UIView.animate(withDuration: 0.14, animations: { self.alpha = 0 }) { _ in
+                            self.isHidden = true
+                        }
+                    }
+                }
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError() }
+    }
+#endif

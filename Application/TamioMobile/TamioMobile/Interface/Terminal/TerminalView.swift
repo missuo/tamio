@@ -2,114 +2,43 @@
 //  TerminalView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/2.
-//
-//  A Ghostty terminal for one session. The key bar above the software keyboard
-//  (esc, tab, sticky ctrl/alt/cmd, arrows, symbols, paste) comes from Ghostty's
-//  UITerminalView; the toolbar holds the session actions.
+//  Pure UIKit Ghostty terminal screen (mounts UITerminalView directly).
 //
 
+import Combine
+import TamioDesign
 import TamioModule
 import TamioTerminal
-import SwiftUI
+import UIKit
 
-struct TerminalView: View {
-    @ObservedObject var context: TerminalContext
+@MainActor
+final class TerminalViewController: UIViewController {
+    private let context: TerminalContext
+    private let interfaceToken = UUID()
+    private var terminalSize: CGSize = TerminalContext.defaultTerminalSize
+    private var cancellables = Set<AnyCancellable>()
 
-    @State var interfaceToken = UUID()
+    private let surfaceHost = UIView()
+    private var mountedSurface: UIView?
+    private var movedOverlay: UIView?
+    private var lastBoundsSize: CGSize = .zero
 
-    @State var terminalSize: CGSize = TerminalContext.defaultTerminalSize
-
-    @ObservedObject var store = TamioStore.shared
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        Group {
-            if context.interfaceToken == interfaceToken {
-                GeometryReader { r in
-                    context.termInterface
-                        .onChange(of: r.size) { _ in
-                            guard context.interfaceToken == interfaceToken else {
-                                debugPrint("interface token mismatch")
-                                return
-                            }
-                            updateTerminalSize()
-                        }
-                        .onAppear {
-                            context.termInterface.setTerminalFontSize(with: store.terminalFontSize, preferConfigured: true)
-                        }
-                        .onChange(of: store.terminalFontSize) { newValue in
-                            context.termInterface.setTerminalFontSize(with: newValue)
-                        }
-                        .padding(r.size.width > 600 ? 8 : 2)
-                }
-            } else {
-                EmptyStateView(
-                    "Terminal moved to another window",
-                    systemImage: "macwindow",
-                    message: "This session is open in another window."
-                )
-            }
-        }
-        // No opaque fill behind the surface: Ghostty paints its own background,
-        // so a translucent terminal shows the page backdrop.
-        .background(RXBackdrop().ignoresSafeArea())
-        .onAppear {
-            debugPrint("set interface token \(interfaceToken)")
-            context.interfaceToken = interfaceToken
-        }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // The name alone fits a phone's bar; the address goes under it,
-            // smaller rather than cut off.
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.rxInkSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                    }
-                }
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                if context.closed {
-                    Button {
-                        DispatchQueue.global().async {
-                            context.putInformation("[i] Reconnecting with the details from when this session started.")
-                            context.putInformation("    If the server was edited, open a new terminal instead.")
-                            context.processBootstrap()
-                        }
-                    } label: {
-                        Label("Reconnect", systemImage: "arrow.clockwise")
-                    }
-                }
-                Button(role: .destructive) {
-                    closeSession()
-                } label: {
-                    Label("Close Session", systemImage: "xmark.circle")
-                }
-            }
-        }
+    init(context: TerminalContext) {
+        self.context = context
+        super.init(nibName: nil, bundle: nil)
     }
 
-    /// The server's name, or the command typed into Quick Connect.
-    var title: String {
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private var displayTitle: String {
         switch context.remoteType {
         case .machine: return context.machine.name
         default: return context.navigationTitle
         }
     }
 
-    /// user@host, with the port when it is not 22.
-    var subtitle: String {
+    private var subtitleText: String {
         guard context.remoteType == .machine else { return "" }
         let machine = context.machine
         let identity = machine.associatedIdentity.flatMap(UUID.init(uuidString:)).map { TamioStore.shared.identityGroup[$0] }
@@ -119,40 +48,170 @@ struct TerminalView: View {
         return text
     }
 
-    func closeSession() {
-        if context.closed {
-            dismiss()
-            TerminalManager.shared.end(for: context.id)
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        navigationItem.largeTitleDisplayMode = .never
+
+        // Title + monospace subtitle in nav bar
+        let titleLbl = UILabel.rxLabel(displayTitle, font: .systemFont(ofSize: 15, weight: .semibold), color: .rxInk, alignment: .center)
+        titleLbl.adjustsFontSizeToFitWidth = true
+        titleLbl.minimumScaleFactor = 0.7
+        let titleStack = UIStackView(arrangedSubviews: [titleLbl])
+        titleStack.axis = .vertical
+        titleStack.alignment = .center
+        titleStack.spacing = 1
+        if !subtitleText.isEmpty {
+            let subLbl = UILabel.rxLabel(subtitleText, font: .monospacedSystemFont(ofSize: 11, weight: .regular), color: .rxInkSecondary, alignment: .center)
+            subLbl.adjustsFontSizeToFitWidth = true
+            subLbl.minimumScaleFactor = 0.65
+            titleStack.addArrangedSubview(subLbl)
+        }
+        navigationItem.titleView = titleStack
+
+        if presentingViewController != nil, navigationController?.viewControllers.first === self {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(doneTapped))
+        }
+
+        surfaceHost.backgroundColor = .clear
+        view.addSubview(surfaceHost)
+        surfaceHost.rxPinSafeEdges(to: view, insets: UIEdgeInsets(top: 2, left: 2, bottom: 2, right: 2))
+
+        context.interfaceToken = interfaceToken
+        mountSurfaceIfOwner()
+        updateToolbar()
+
+        context.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.mountSurfaceIfOwner()
+                self?.updateToolbar()
+            }
+            .store(in: &cancellables)
+
+        TamioStore.shared.$terminalFontSize
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] size in
+                self?.context.termInterface.setTerminalFontSize(with: size)
+            }
+            .store(in: &cancellables)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        context.interfaceToken = interfaceToken
+        context.termInterface.setTerminalFontSize(with: TamioStore.shared.terminalFontSize, preferConfigured: true)
+        context.termInterface.setActive(true)
+        mountSurfaceIfOwner()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        context.termInterface.setActive(false)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let sz = surfaceHost.bounds.size
+        guard sz != lastBoundsSize, sz.width > 10, sz.height > 10 else { return }
+        lastBoundsSize = sz
+        updateTerminalSize()
+    }
+
+    private func mountSurfaceIfOwner() {
+        if context.interfaceToken == interfaceToken {
+            movedOverlay?.removeFromSuperview()
+            movedOverlay = nil
+            if mountedSurface == nil {
+                let container = context.termInterface.makeNativeUIKitContainerView()
+                surfaceHost.addSubview(container)
+                container.rxPinEdges(to: surfaceHost)
+                mountedSurface = container
+            }
         } else {
-            UIBridge.requiresConfirmation(
-                message: "Close this session?",
-                informative: "Anything running in it is stopped.",
-                confirmTitle: "Close Session"
-            ) { yes in
-                if yes { context.processShutdown() }
+            mountedSurface?.removeFromSuperview()
+            mountedSurface = nil
+            if movedOverlay == nil {
+                let empty = RXUIEmptyStateView(
+                    icon: "macwindow",
+                    title: String(localized: "Terminal moved to another window"),
+                    message: String(localized: "This session is open in another window.")
+                )
+                surfaceHost.addSubview(empty)
+                empty.rxPinEdges(to: surfaceHost)
+                movedOverlay = empty
             }
         }
     }
 
-    func updateTerminalSize() {
-        let core = context.termInterface
-        let origSize = terminalSize
+    private func updateToolbar() {
+        var items: [UIBarButtonItem] = []
+        let closeBtn = UIBarButtonItem(
+            image: UIImage(systemName: "xmark.circle"),
+            style: .plain,
+            target: self,
+            action: #selector(closeSessionTapped)
+        )
+        closeBtn.tintColor = .rxDanger
+        items.append(closeBtn)
+
+        if context.closed {
+            let reconnectBtn = UIBarButtonItem(
+                image: UIImage(systemName: "arrow.clockwise"),
+                style: .plain,
+                target: self,
+                action: #selector(reconnectTapped)
+            )
+            items.append(reconnectBtn)
+        }
+        navigationItem.rightBarButtonItems = items
+    }
+
+    @objc private func doneTapped() {
+        dismiss(animated: true)
+    }
+
+    @objc private func reconnectTapped() {
+        let ctx = context
         DispatchQueue.global().async {
-            let newSize = core.requestTerminalSize()
-            guard newSize.width > 5, newSize.height > 5 else {
-                debugPrint("ignoring malformed terminal size: \(newSize)")
-                return
+            ctx.putInformation("[i] Reconnecting with the details from when this session started.")
+            ctx.putInformation("    If the server was edited, open a new terminal instead.")
+            ctx.processBootstrap()
+        }
+    }
+
+    @objc private func closeSessionTapped() {
+        if context.closed {
+            TerminalManager.shared.end(for: context.id)
+            if presentingViewController != nil {
+                dismiss(animated: true)
+            } else {
+                navigationController?.popViewController(animated: true)
             }
-            if newSize != origSize {
-                onMainThread {
-                    guard context.interfaceToken == interfaceToken else {
-                        debugPrint("interface token mismatch")
-                        return
-                    }
-                    debugPrint("new terminal size: \(newSize)")
-                    terminalSize = newSize
-                    context.shell.explicitRequestStatusPickup()
-                }
+        } else {
+            UIBridge.requiresConfirmation(
+                message: String(localized: "Close this session?"),
+                informative: String(localized: "Anything running in it is stopped."),
+                confirmTitle: String(localized: "Close Session")
+            ) { [weak self] yes in
+                if yes { self?.context.processShutdown() }
+            }
+        }
+    }
+
+    private func updateTerminalSize() {
+        guard context.interfaceToken == interfaceToken else { return }
+        let core = context.termInterface
+        let orig = terminalSize
+        let token = interfaceToken
+        DispatchQueue.global().async { [weak self] in
+            let newSize = core.requestTerminalSize()
+            guard newSize.width > 5, newSize.height > 5, newSize != orig else { return }
+            DispatchQueue.main.async {
+                guard let self, self.context.interfaceToken == token else { return }
+                self.terminalSize = newSize
+                self.context.shell.explicitRequestStatusPickup()
             }
         }
     }

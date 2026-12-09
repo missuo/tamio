@@ -8,7 +8,6 @@
 //
 
 import AppKit
-import SwiftUI
 import TamioModule
 
 enum Mac {

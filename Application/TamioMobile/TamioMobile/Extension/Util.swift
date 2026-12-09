@@ -2,13 +2,13 @@
 //  Util.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/3.
+//  Pure UIKit modal presentation and picker helpers.
 //
 
 import Foundation
 import LocalAuthentication
+import TamioDesign
 import TamioModule
-import SwiftUI
 import UIKit
 
 let preferredPopOverSize = CGSize(width: 700, height: 555)
@@ -22,9 +22,7 @@ enum TamioUtil {
     static func deviceOwnershipAuthenticate(onComplete: @escaping (DeviceOwnershipCheckSuccess) -> Void) {
         DispatchQueue.global().async {
             guard deviceHasPassword() else {
-                onMainThread {
-                    onComplete(true)
-                }
+                onMainThread { onComplete(true) }
                 return
             }
             let context = LAContext()
@@ -35,7 +33,6 @@ enum TamioUtil {
             ) { success, error in
                 onMainThread {
                     if success {
-                        debugPrint(#function, "success")
                         onComplete(true)
                     } else {
                         debugPrint(#function, "failure", error?.localizedDescription ?? "Unknown Error")
@@ -46,51 +43,69 @@ enum TamioUtil {
         }
     }
 
-    /// Presents a SwiftUI view in a form-sheet hosting controller over the
-    /// topmost view controller. Shared by all modal picker flows. When the
-    /// window cannot take a modal right now — a sheet is still animating
-    /// out — the present waits in PresentationQueue and `completion` hears
-    /// whether it went up.
-    @MainActor static func presentModalSheet<Content: View>(rootView: Content, completion: ((Bool) -> Void)? = nil) {
-        let controller = UIHostingController(rootView: rootView)
-        controller.isModalInPresentation = true
-        controller.modalTransitionStyle = .coverVertical
-        controller.modalPresentationStyle = .formSheet
-        controller.preferredContentSize = preferredPopOverSize
-        PresentationQueue.present(controller, completion: completion)
+    @MainActor static func presentModalSheet(
+        _ controller: UIViewController,
+        wrapInNav: Bool = true,
+        addsDoneButton: Bool = false,
+        fullScreenOnPhone: Bool = false,
+        modalInPresentation: Bool = false,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        let presented: UIViewController
+        if wrapInNav {
+            let nav = UINavigationController(rootViewController: controller)
+            nav.view.tintColor = .rxAccent
+            if addsDoneButton {
+                controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                    barButtonSystemItem: .done,
+                    target: controller,
+                    action: #selector(UIViewController.rxDismissSelf)
+                )
+            }
+            presented = nav
+        } else {
+            presented = controller
+        }
+        presented.isModalInPresentation = modalInPresentation
+        presented.modalTransitionStyle = .coverVertical
+        presented.modalPresentationStyle = (fullScreenOnPhone && UIDevice.current.userInterfaceIdiom == .phone) ? .fullScreen : .formSheet
+        presented.preferredContentSize = preferredPopOverSize
+        PresentationQueue.present(presented, completion: completion)
     }
 
     static func selectIdentity() async -> RDIdentity.ID? {
-        debugPrint("Picking Identity")
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             Task { @MainActor in
-                let picker = NavigationStack {
-                    PickIdentityView {
-                        continuation.resume(returning: $0)
-                    }
+                var resumed = false
+                let picker = PickIdentityViewController { id in
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(returning: id)
                 }
-                .expended()
-                presentModalSheet(rootView: picker) { presented in
-                    // No window took the picker: report no selection
-                    // instead of leaking the continuation.
-                    if !presented { continuation.resume(returning: nil) }
+                presentModalSheet(picker, wrapInNav: true, modalInPresentation: true) { presented in
+                    if !presented, !resumed {
+                        resumed = true
+                        continuation.resume(returning: nil)
+                    }
                 }
             }
         }
     }
 
     static func selectMachine(canSelectMany: Bool = true) async -> [RDMachine.ID] {
-        debugPrint("Picking Machine")
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             Task { @MainActor in
-                let picker = NavigationStack {
-                    PickMachineView(completion: {
-                        continuation.resume(returning: $0)
-                    }, canSelectMany: canSelectMany)
+                var resumed = false
+                let picker = PickMachineViewController(canSelectMany: canSelectMany) { ids in
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(returning: ids)
                 }
-                .expended()
-                presentModalSheet(rootView: picker) { presented in
-                    if !presented { continuation.resume(returning: []) }
+                presentModalSheet(picker, wrapInNav: true, modalInPresentation: true) { presented in
+                    if !presented, !resumed {
+                        resumed = true
+                        continuation.resume(returning: [])
+                    }
                 }
             }
         }
@@ -103,22 +118,14 @@ enum TamioUtil {
     static func createExecuteFor(snippet: RDSnippet) {
         Task {
             let machineIds = await selectMachine()
-            debugPrint(machineIds)
-            guard !machineIds.isEmpty else {
-                return
-            }
+            guard !machineIds.isEmpty else { return }
             await MainActor.run {
-                let runner = NavigationStack {
-                    let context = SnippetExecuteContext(snippet: snippet, machineGroup: machineIds.map { machineId in
-                        TamioStore.shared.machineGroup[machineId]
-                    })
-                    SnippetExecuteView(context: context)
-                }
-                .expended()
-                .navigationBarTitleDisplayMode(.inline)
-                // The picker sheet is still animating out when the
-                // selection comes back; the queue waits it out.
-                presentModalSheet(rootView: runner)
+                let context = SnippetExecuteContext(
+                    snippet: snippet,
+                    machineGroup: machineIds.map { TamioStore.shared.machineGroup[$0] }
+                )
+                let vc = SnippetExecuteViewController(context: context)
+                presentModalSheet(vc, wrapInNav: true, modalInPresentation: true)
             }
         }
     }

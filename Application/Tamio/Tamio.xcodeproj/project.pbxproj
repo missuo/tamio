@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0D996008869B53B9E095749C /* PageScaffold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DDE29F5CD9A23175CCFBCF3 /* PageScaffold.swift */; };
+		06D4A0BA87A84405B9918E7A /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA3014BF1FEA1B00BFAD33A /* HomeViewController.swift */; };
 		0DC4C788F8B5EC6EC2B64532 /* SidebarSlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63796B4E4DBEEC81D63678D4 /* SidebarSlide.swift */; };
 		11B537FA4478F90533B25DD9 /* SyncedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19EE5D514035098C28958260 /* SyncedSettings.swift */; };
 		13B1EBCB526576E408152CE0 /* TamioModule in Frameworks */ = {isa = PBXBuildFile; productRef = A3E56E2E2CB7C5ABCE3270FA /* TamioModule */; };
@@ -15,54 +15,51 @@
 		166F9481B1DF44851EF93F99 /* Sparkle.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8ECF6EE811C426DAFDCEFA1A /* Sparkle.framework */; };
 		1712F0346228EAD47B28C9F8 /* Mac.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864CDE934ED78C564FA994CA /* Mac.swift */; };
 		1D739D0FC4F886FBF900BB47 /* Bench.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6160F6465AF5B5EFF497B1 /* Bench.swift */; };
-		24E5740380D9EAC687D3FC9E /* BatchRunSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0139DAD3C6106A836B899900 /* BatchRunSheet.swift */; };
+		1DC201B9D54C346453CDC205 /* SidebarViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C86A8DF0E3FB2CB54A42B9 /* SidebarViewController.swift */; };
 		2B6242749F6B87A0ECB35D0B /* MacStatusItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FECAE3A90867AFF08FC69C1 /* MacStatusItem.swift */; };
 		2CF9355F185C210EA397816B /* SSHAgentKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D5E8A396EAF04D64CDAFCD /* SSHAgentKeys.swift */; };
 		2E4369F69EA9DF974DF27F6A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BF8E05669BAD48CA9ADC146 /* Assets.xcassets */; };
 		2F609EB69F20470FF1BE9E8D /* skills in Resources */ = {isa = PBXBuildFile; fileRef = 95B1005E04E501D384F8AEED /* skills */; };
+		3698921188EF0637E777FE4E /* ServerMenuBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639F74BD8AC2A47D1693F362 /* ServerMenuBuilder.swift */; };
 		3ADFC17BCCDEBF396674C9E8 /* Dialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C56344885B90F40F06D9F4A /* Dialogs.swift */; };
 		438006643E6463A84B4EDC2D /* Sparkle.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 8ECF6EE811C426DAFDCEFA1A /* Sparkle.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		44AE26FF07198A235D4AADB5 /* MachineStatus in Frameworks */ = {isa = PBXBuildFile; productRef = 1987DCCA328D465E700EAF67 /* MachineStatus */; };
+		47B64BD0228A5DDC8F61942C /* IdentitiesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F34D36CFB939FB8C0AF465 /* IdentitiesViewController.swift */; };
 		489AF44AD472CC65ACB57634 /* StatusItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC98FA8A3917947D4177007 /* StatusItem.swift */; };
 		4C93A467D097E649F9C04073 /* UpdateCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29183565D571B1DD9EFBC65E /* UpdateCenter.swift */; };
-		4D8520C6A941E8188A7D2F17 /* SnippetEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AD8E54833D616102BA84271 /* SnippetEditorSheet.swift */; };
 		4E0E07201D15B47A69732148 /* Generic.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2AC3C2F5C0CE0FD9D6CBC46 /* Generic.swift */; };
+		52E3F28791979EB90A7D6A40 /* TerminalViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B2970D4D3ED2176BF3290 /* TerminalViewController.swift */; };
 		54C706C4966389E84D9903AD /* EULA in Resources */ = {isa = PBXBuildFile; fileRef = 5AE055DD91FA890DB5DDB079 /* EULA */; };
-		6847782BF8AA67783B857696 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85358DC98DB406C6FB6D164E /* MainView.swift */; };
-		69FFECCDAACA590F05A1F963 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42B043231E7AF65887A269C2 /* SidebarView.swift */; };
+		5A7861A6A394931558E20377 /* SSHConfigImportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4AA07ACC3FF8AE1D9B5833 /* SSHConfigImportViewController.swift */; };
+		5F52B5E3422A43A51B01FD28 /* PageFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A9CCE3D0D43EF44D8FAD79 /* PageFactory.swift */; };
+		66CFA44D3265C1A0AC8C70C8 /* ServerInspectorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB7E9B110CED652B29C97AC /* ServerInspectorViewController.swift */; };
 		6AC16DD7B59C49A3DE4CAF35 /* MenubarTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB86E586C8CCFF7474F9F75 /* MenubarTool.swift */; };
-		70204E86A5AF22D8ED6C79E8 /* TerminalPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAB5056B28A3AFF05957C93 /* TerminalPage.swift */; };
 		71658A0D61BE1808D86BAA58 /* TerminalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C465A43736C58AD6B51CEC59 /* TerminalManager.swift */; };
-		742B1D1D68A0C95C3886F494 /* PortForwardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B70567623556C8B0B16B25 /* PortForwardView.swift */; };
 		75E3C140B9C2A211EA3C9842 /* TerminalManager+Context.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42B19215937CD8331FA07FC /* TerminalManager+Context.swift */; };
 		8766A75FC53E74F9069FC9A2 /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAB94544BDE15E396B57A48 /* AppRouter.swift */; };
-		8A07521B9F79187B9B9B0F83 /* IdentitiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FA3DE75DF8292D67006F07 /* IdentitiesView.swift */; };
+		8CECC96FEA012843555F7F8D /* FileTransferViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E2D40D0B59DAB03D0DD5C7 /* FileTransferViewController.swift */; };
 		8ED6DCE83F8FD7FBA2CED5C8 /* AgentSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D77332CA29BD257A4BA5AD0 /* AgentSettings.swift */; };
+		8F19C5EC0F0D1E0FB7693908 /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C98ED4131599BA1CE76AD366 /* MainWindowController.swift */; };
 		9F47B627FDC40959A351D89B /* DoubleConfirm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18038823C6B06193E1A8D86A /* DoubleConfirm.swift */; };
-		A1376A08C03541305FE6BA99 /* SSHConfigImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFCBE66686362A4C966742A /* SSHConfigImportSheet.swift */; };
-		A18AECED619F516622FB513E /* AlignedWithContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F83F1AFF22EB00B4B6D74EEF /* AlignedWithContent.swift */; };
 		ADF9F497480AAECF8EFA2978 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 0536A2AD7F379DA9E4410736 /* LICENSE */; };
+		B1F7F8B975E1AE2CE2C05F18 /* ServerEditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A7CB2566A06DBC05DE56C7 /* ServerEditorViewController.swift */; };
 		B2DEED12A1C4505ABEED8FF8 /* BatchSnippetExecContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 615A9FAD4A0F752FBD542810 /* BatchSnippetExecContext.swift */; };
-		B347AFC662FEA41D342D2394 /* MonitorPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC9ACCCD82006879E4BFB703 /* MonitorPage.swift */; };
 		B407B4973269B8D2FF62A6CF /* AgentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D95A164114CD21CB58BAC1 /* AgentBridge.swift */; };
-		B7855385DAEB2E20982F2AB8 /* TerminalSnippetPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4556288987001E1EA703A8E5 /* TerminalSnippetPanel.swift */; };
-		B7E46F6E3621804D80A5BE16 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB9E4DDA19C6E86B44842578 /* HomeView.swift */; };
-		BD3114CB7B4AEB7FD75D9F78 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F41A429DA891AEEB06DA914 /* SettingsView.swift */; };
+		B79C134C5B36E719D1B1E904 /* ServersViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67EE1FAAE6CED867977DB2DF /* ServersViewController.swift */; };
+		BE3E55DDC3EF32DC16E46995 /* SnippetsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED61E608C9667523854A94C6 /* SnippetsViewController.swift */; };
 		BEB4DE2C2050BCC4316E8C40 /* MacUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655C0A15AF2F03284F556BC5 /* MacUpdates.swift */; };
+		C4B0CBEA3CEDC755174913C5 /* PortForwardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B389125D139A8670F17A1C60 /* PortForwardViewController.swift */; };
 		C5B61FEFE6D29C674F851CDE /* tamio-mcp in Resources */ = {isa = PBXBuildFile; fileRef = 2C0346AB3930E486C971F3E1 /* tamio-mcp */; };
+		C733C8DE3443234D09EAB7F0 /* MonitorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44226A868D2528C19BF9EEC /* MonitorViewController.swift */; };
 		C78E22FC07482B9FD7C71BF3 /* Tamio.icon in Resources */ = {isa = PBXBuildFile; fileRef = 2FB6F8223DEF8EF4B924113F /* Tamio.icon */; };
-		CEF40A995067F231A4D0EA2B /* FileTransferPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00A9886FBD07731927E83976 /* FileTransferPage.swift */; };
 		CF37E0D0838256CCF710E5CA /* PickerSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EB68B4D88CEA4A817A8E92 /* PickerSheets.swift */; };
 		D1D0396FAEDB018B7190200C /* TamioTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = 900B91A7225C8DDE182DAFFA /* TamioTerminal */; };
 		D228D67549129E4CB2A357B6 /* ServerActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75878EF1BDD335D8738E8C39 /* ServerActions.swift */; };
-		D3CDEBCD8F8F7C158C37684E /* SnippetsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F3921042144F0D341016173 /* SnippetsView.swift */; };
 		DA0FCE8BE1CAB49BF7A258D9 /* MachineStatusView in Frameworks */ = {isa = PBXBuildFile; productRef = E178D6448CCD527E2E86C9A7 /* MachineStatusView */; };
-		E288C769C302172FF2B4E21B /* SymbolPicker in Frameworks */ = {isa = PBXBuildFile; productRef = 494A60B5E6422F9A68176956 /* SymbolPicker */; };
 		E6B055B6F5DC499B463F136E /* PresentError.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9D95BD46C45D856C39E3568 /* PresentError.swift */; };
 		E7B54C8C9217F44A0F0879FD /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2CCA7D202C6C5E5196E9048C /* Localizable.xcstrings */; };
 		EACDC3F0CDA599CFD2B1BE38 /* TamioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D30D618CFFED4A6386D0E1 /* TamioApp.swift */; };
-		EB87D94F557DAFC57811CD08 /* ServerEditorDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478253D7DC3B55196BDD73C9 /* ServerEditorDialog.swift */; };
-		ECD3BB0A68E4995B319A09DF /* ServersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5F05A6A10CA869F43251F4 /* ServersView.swift */; };
+		ED6E6857AFA96145481EB81B /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216FB6DE9F90BF232E904E41 /* SettingsViewController.swift */; };
 		F1711314D089AB7A5A4E9E09 /* StatusItem+Loop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A13CE60279936C7F4C1052 /* StatusItem+Loop.swift */; };
 /* End PBXBuildFile section */
 
@@ -81,25 +78,19 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		00A9886FBD07731927E83976 /* FileTransferPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransferPage.swift; sourceTree = "<group>"; };
-		0139DAD3C6106A836B899900 /* BatchRunSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchRunSheet.swift; sourceTree = "<group>"; };
 		0536A2AD7F379DA9E4410736 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
-		08B70567623556C8B0B16B25 /* PortForwardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortForwardView.swift; sourceTree = "<group>"; };
-		0F3921042144F0D341016173 /* SnippetsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsView.swift; sourceTree = "<group>"; };
 		18038823C6B06193E1A8D86A /* DoubleConfirm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoubleConfirm.swift; sourceTree = "<group>"; };
 		19EE5D514035098C28958260 /* SyncedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedSettings.swift; sourceTree = "<group>"; };
+		216FB6DE9F90BF232E904E41 /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
 		29183565D571B1DD9EFBC65E /* UpdateCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCenter.swift; sourceTree = "<group>"; };
-		2AD8E54833D616102BA84271 /* SnippetEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetEditorSheet.swift; sourceTree = "<group>"; };
+		2B1B2970D4D3ED2176BF3290 /* TerminalViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalViewController.swift; sourceTree = "<group>"; };
 		2C0346AB3930E486C971F3E1 /* tamio-mcp */ = {isa = PBXFileReference; path = "tamio-mcp"; sourceTree = "<group>"; };
 		2CCA7D202C6C5E5196E9048C /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2EAB94544BDE15E396B57A48 /* AppRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouter.swift; sourceTree = "<group>"; };
-		2F41A429DA891AEEB06DA914 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		2FB6F8223DEF8EF4B924113F /* Tamio.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = Tamio.icon; sourceTree = "<group>"; };
 		2FECAE3A90867AFF08FC69C1 /* MacStatusItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacStatusItem.swift; sourceTree = "<group>"; };
 		3D77332CA29BD257A4BA5AD0 /* AgentSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSettings.swift; sourceTree = "<group>"; };
-		42B043231E7AF65887A269C2 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
-		4556288987001E1EA703A8E5 /* TerminalSnippetPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSnippetPanel.swift; sourceTree = "<group>"; };
-		478253D7DC3B55196BDD73C9 /* ServerEditorDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerEditorDialog.swift; sourceTree = "<group>"; };
+		40A7CB2566A06DBC05DE56C7 /* ServerEditorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerEditorViewController.swift; sourceTree = "<group>"; };
 		48D5E8A396EAF04D64CDAFCD /* SSHAgentKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHAgentKeys.swift; sourceTree = "<group>"; };
 		4C56344885B90F40F06D9F4A /* Dialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dialogs.swift; sourceTree = "<group>"; };
 		55A715F31337168A65B48A07 /* OpenSSHConfigResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenSSHConfigResolver.swift; sourceTree = "<group>"; };
@@ -107,37 +98,40 @@
 		5BF8E05669BAD48CA9ADC146 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		615A9FAD4A0F752FBD542810 /* BatchSnippetExecContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchSnippetExecContext.swift; sourceTree = "<group>"; };
 		63796B4E4DBEEC81D63678D4 /* SidebarSlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarSlide.swift; sourceTree = "<group>"; };
+		639F74BD8AC2A47D1693F362 /* ServerMenuBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerMenuBuilder.swift; sourceTree = "<group>"; };
 		655C0A15AF2F03284F556BC5 /* MacUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdates.swift; sourceTree = "<group>"; };
 		679A47FAE8BD5AB800A76194 /* Tamio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tamio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		67EE1FAAE6CED867977DB2DF /* ServersViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersViewController.swift; sourceTree = "<group>"; };
+		6DB7E9B110CED652B29C97AC /* ServerInspectorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerInspectorViewController.swift; sourceTree = "<group>"; };
 		6DB86E586C8CCFF7474F9F75 /* MenubarTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenubarTool.swift; sourceTree = "<group>"; };
-		6EFCBE66686362A4C966742A /* SSHConfigImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConfigImportSheet.swift; sourceTree = "<group>"; };
-		70FA3DE75DF8292D67006F07 /* IdentitiesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentitiesView.swift; sourceTree = "<group>"; };
 		73A13CE60279936C7F4C1052 /* StatusItem+Loop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatusItem+Loop.swift"; sourceTree = "<group>"; };
 		75878EF1BDD335D8738E8C39 /* ServerActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerActions.swift; sourceTree = "<group>"; };
+		79E2D40D0B59DAB03D0DD5C7 /* FileTransferViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransferViewController.swift; sourceTree = "<group>"; };
 		80EB68B4D88CEA4A817A8E92 /* PickerSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerSheets.swift; sourceTree = "<group>"; };
-		85358DC98DB406C6FB6D164E /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		864CDE934ED78C564FA994CA /* Mac.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mac.swift; sourceTree = "<group>"; };
 		89D30D618CFFED4A6386D0E1 /* TamioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TamioApp.swift; sourceTree = "<group>"; };
+		8D4AA07ACC3FF8AE1D9B5833 /* SSHConfigImportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConfigImportViewController.swift; sourceTree = "<group>"; };
 		8D6160F6465AF5B5EFF497B1 /* Bench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bench.swift; sourceTree = "<group>"; };
-		8E42EF3219DBEC406B179547 /* SymbolPicker */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SymbolPicker; path = ../../Foundation/SymbolPicker; sourceTree = SOURCE_ROOT; };
 		8ECF6EE811C426DAFDCEFA1A /* Sparkle.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Sparkle.framework; path = ../../External/Sparkle/Sparkle.framework; sourceTree = "<group>"; };
 		95B1005E04E501D384F8AEED /* skills */ = {isa = PBXFileReference; lastKnownFileType = folder; name = skills; path = ../../skills; sourceTree = SOURCE_ROOT; };
-		9DDE29F5CD9A23175CCFBCF3 /* PageScaffold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageScaffold.swift; sourceTree = "<group>"; };
+		98F34D36CFB939FB8C0AF465 /* IdentitiesViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentitiesViewController.swift; sourceTree = "<group>"; };
+		9FA3014BF1FEA1B00BFAD33A /* HomeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewController.swift; sourceTree = "<group>"; };
 		A2AC3C2F5C0CE0FD9D6CBC46 /* Generic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Generic.swift; sourceTree = "<group>"; };
-		BC9ACCCD82006879E4BFB703 /* MonitorPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorPage.swift; sourceTree = "<group>"; };
-		BD5F05A6A10CA869F43251F4 /* ServersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersView.swift; sourceTree = "<group>"; };
+		A6C86A8DF0E3FB2CB54A42B9 /* SidebarViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarViewController.swift; sourceTree = "<group>"; };
+		B389125D139A8670F17A1C60 /* PortForwardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortForwardViewController.swift; sourceTree = "<group>"; };
+		C44226A868D2528C19BF9EEC /* MonitorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorViewController.swift; sourceTree = "<group>"; };
 		C465A43736C58AD6B51CEC59 /* TerminalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalManager.swift; sourceTree = "<group>"; };
+		C98ED4131599BA1CE76AD366 /* MainWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowController.swift; sourceTree = "<group>"; };
 		D9D95A164114CD21CB58BAC1 /* AgentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentBridge.swift; sourceTree = "<group>"; };
 		D9EEF0A9C4110C84CABB1CFD /* MachineStatusView */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MachineStatusView; path = ../../Foundation/MachineStatusView; sourceTree = SOURCE_ROOT; };
-		DEAB5056B28A3AFF05957C93 /* TerminalPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPage.swift; sourceTree = "<group>"; };
 		DEC98FA8A3917947D4177007 /* StatusItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItem.swift; sourceTree = "<group>"; };
 		E1C8F84215AD9EB54FE4A357 /* TamioModule */ = {isa = PBXFileReference; lastKnownFileType = folder; name = TamioModule; path = ../../Foundation/TamioModule; sourceTree = SOURCE_ROOT; };
+		E8A9CCE3D0D43EF44D8FAD79 /* PageFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageFactory.swift; sourceTree = "<group>"; };
 		E988D91DA0615DD582AF24E9 /* TamioTerminal */ = {isa = PBXFileReference; lastKnownFileType = folder; name = TamioTerminal; path = ../../Foundation/TamioTerminal; sourceTree = SOURCE_ROOT; };
 		E9D95BD46C45D856C39E3568 /* PresentError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentError.swift; sourceTree = "<group>"; };
+		ED61E608C9667523854A94C6 /* SnippetsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsViewController.swift; sourceTree = "<group>"; };
 		F42B19215937CD8331FA07FC /* TerminalManager+Context.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalManager+Context.swift"; sourceTree = "<group>"; };
 		F5BD85D2A70187112CEC7FAB /* MachineStatus */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MachineStatus; path = ../../Foundation/MachineStatus; sourceTree = SOURCE_ROOT; };
-		F83F1AFF22EB00B4B6D74EEF /* AlignedWithContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignedWithContent.swift; sourceTree = "<group>"; };
-		FB9E4DDA19C6E86B44842578 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,7 +143,6 @@
 				D1D0396FAEDB018B7190200C /* TamioTerminal in Frameworks */,
 				44AE26FF07198A235D4AADB5 /* MachineStatus in Frameworks */,
 				DA0FCE8BE1CAB49BF7A258D9 /* MachineStatusView in Frameworks */,
-				E288C769C302172FF2B4E21B /* SymbolPicker in Frameworks */,
 				166F9481B1DF44851EF93F99 /* Sparkle.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -169,7 +162,7 @@
 		03313B71E1EA79D99A263A0F /* Settings */ = {
 			isa = PBXGroup;
 			children = (
-				2F41A429DA891AEEB06DA914 /* SettingsView.swift */,
+				216FB6DE9F90BF232E904E41 /* SettingsViewController.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -193,7 +186,7 @@
 		24F23FA7E95240C2A8404D0A /* Monitor */ = {
 			isa = PBXGroup;
 			children = (
-				BC9ACCCD82006879E4BFB703 /* MonitorPage.swift */,
+				C44226A868D2528C19BF9EEC /* MonitorViewController.swift */,
 			);
 			path = Monitor;
 			sourceTree = "<group>";
@@ -201,7 +194,7 @@
 		2648723B7CBDB8F5EBB7E5F7 /* Identities */ = {
 			isa = PBXGroup;
 			children = (
-				70FA3DE75DF8292D67006F07 /* IdentitiesView.swift */,
+				98F34D36CFB939FB8C0AF465 /* IdentitiesViewController.swift */,
 			);
 			path = Identities;
 			sourceTree = "<group>";
@@ -314,7 +307,6 @@
 			children = (
 				F5BD85D2A70187112CEC7FAB /* MachineStatus */,
 				D9EEF0A9C4110C84CABB1CFD /* MachineStatusView */,
-				8E42EF3219DBEC406B179547 /* SymbolPicker */,
 				E1C8F84215AD9EB54FE4A357 /* TamioModule */,
 				E988D91DA0615DD582AF24E9 /* TamioTerminal */,
 			);
@@ -324,7 +316,7 @@
 		848AE2C4DB73E298A122DE8A /* PortForward */ = {
 			isa = PBXGroup;
 			children = (
-				08B70567623556C8B0B16B25 /* PortForwardView.swift */,
+				B389125D139A8670F17A1C60 /* PortForwardViewController.swift */,
 			);
 			path = PortForward;
 			sourceTree = "<group>";
@@ -332,12 +324,11 @@
 		8963826341C72F4CB8E0C5C7 /* Shell */ = {
 			isa = PBXGroup;
 			children = (
-				F83F1AFF22EB00B4B6D74EEF /* AlignedWithContent.swift */,
 				2EAB94544BDE15E396B57A48 /* AppRouter.swift */,
-				85358DC98DB406C6FB6D164E /* MainView.swift */,
-				9DDE29F5CD9A23175CCFBCF3 /* PageScaffold.swift */,
+				C98ED4131599BA1CE76AD366 /* MainWindowController.swift */,
+				E8A9CCE3D0D43EF44D8FAD79 /* PageFactory.swift */,
 				63796B4E4DBEEC81D63678D4 /* SidebarSlide.swift */,
-				42B043231E7AF65887A269C2 /* SidebarView.swift */,
+				A6C86A8DF0E3FB2CB54A42B9 /* SidebarViewController.swift */,
 				29183565D571B1DD9EFBC65E /* UpdateCenter.swift */,
 			);
 			path = Shell;
@@ -346,10 +337,8 @@
 		9BA9F5D69A53E9A7FD84B0E4 /* Snippets */ = {
 			isa = PBXGroup;
 			children = (
-				0139DAD3C6106A836B899900 /* BatchRunSheet.swift */,
 				615A9FAD4A0F752FBD542810 /* BatchSnippetExecContext.swift */,
-				2AD8E54833D616102BA84271 /* SnippetEditorSheet.swift */,
-				0F3921042144F0D341016173 /* SnippetsView.swift */,
+				ED61E608C9667523854A94C6 /* SnippetsViewController.swift */,
 			);
 			path = Snippets;
 			sourceTree = "<group>";
@@ -365,7 +354,7 @@
 		B30B1E14DFAC3D4ED821EA85 /* FileTransfer */ = {
 			isa = PBXGroup;
 			children = (
-				00A9886FBD07731927E83976 /* FileTransferPage.swift */,
+				79E2D40D0B59DAB03D0DD5C7 /* FileTransferViewController.swift */,
 			);
 			path = FileTransfer;
 			sourceTree = "<group>";
@@ -375,8 +364,7 @@
 			children = (
 				C465A43736C58AD6B51CEC59 /* TerminalManager.swift */,
 				F42B19215937CD8331FA07FC /* TerminalManager+Context.swift */,
-				DEAB5056B28A3AFF05957C93 /* TerminalPage.swift */,
-				4556288987001E1EA703A8E5 /* TerminalSnippetPanel.swift */,
+				2B1B2970D4D3ED2176BF3290 /* TerminalViewController.swift */,
 			);
 			path = Terminal;
 			sourceTree = "<group>";
@@ -395,7 +383,8 @@
 		D9E386D333B8F47C465E5679 /* Home */ = {
 			isa = PBXGroup;
 			children = (
-				FB9E4DDA19C6E86B44842578 /* HomeView.swift */,
+				9FA3014BF1FEA1B00BFAD33A /* HomeViewController.swift */,
+				6DB7E9B110CED652B29C97AC /* ServerInspectorViewController.swift */,
 			);
 			path = Home;
 			sourceTree = "<group>";
@@ -412,9 +401,10 @@
 			isa = PBXGroup;
 			children = (
 				75878EF1BDD335D8738E8C39 /* ServerActions.swift */,
-				478253D7DC3B55196BDD73C9 /* ServerEditorDialog.swift */,
-				BD5F05A6A10CA869F43251F4 /* ServersView.swift */,
-				6EFCBE66686362A4C966742A /* SSHConfigImportSheet.swift */,
+				40A7CB2566A06DBC05DE56C7 /* ServerEditorViewController.swift */,
+				639F74BD8AC2A47D1693F362 /* ServerMenuBuilder.swift */,
+				67EE1FAAE6CED867977DB2DF /* ServersViewController.swift */,
+				8D4AA07ACC3FF8AE1D9B5833 /* SSHConfigImportViewController.swift */,
 			);
 			path = Servers;
 			sourceTree = "<group>";
@@ -452,7 +442,6 @@
 				900B91A7225C8DDE182DAFFA /* TamioTerminal */,
 				1987DCCA328D465E700EAF67 /* MachineStatus */,
 				E178D6448CCD527E2E86C9A7 /* MachineStatusView */,
-				494A60B5E6422F9A68176956 /* SymbolPicker */,
 			);
 			productName = Tamio;
 			productReference = 679A47FAE8BD5AB800A76194 /* Tamio.app */;
@@ -465,7 +454,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					39E45493F8A1C08CE6121F85 = {
 						DevelopmentTeam = NCFNX3LJ83;
@@ -484,7 +473,6 @@
 			packageReferences = (
 				B7E6752AF49B04322BDFC892 /* XCLocalSwiftPackageReference "../../Foundation/MachineStatus" */,
 				5C8C7D851A735441C6930CDF /* XCLocalSwiftPackageReference "../../Foundation/MachineStatusView" */,
-				6D7CA2BC107358F16F87CA66 /* XCLocalSwiftPackageReference "../../Foundation/SymbolPicker" */,
 				0FDF31D414DD855E679D94CA /* XCLocalSwiftPackageReference "../../Foundation/TamioModule" */,
 				76550DCECBD2080199E4F283 /* XCLocalSwiftPackageReference "../../Foundation/TamioTerminal" */,
 			);
@@ -544,46 +532,44 @@
 			files = (
 				B407B4973269B8D2FF62A6CF /* AgentBridge.swift in Sources */,
 				8ED6DCE83F8FD7FBA2CED5C8 /* AgentSettings.swift in Sources */,
-				A18AECED619F516622FB513E /* AlignedWithContent.swift in Sources */,
 				8766A75FC53E74F9069FC9A2 /* AppRouter.swift in Sources */,
-				24E5740380D9EAC687D3FC9E /* BatchRunSheet.swift in Sources */,
 				B2DEED12A1C4505ABEED8FF8 /* BatchSnippetExecContext.swift in Sources */,
 				1D739D0FC4F886FBF900BB47 /* Bench.swift in Sources */,
 				3ADFC17BCCDEBF396674C9E8 /* Dialogs.swift in Sources */,
 				9F47B627FDC40959A351D89B /* DoubleConfirm.swift in Sources */,
-				CEF40A995067F231A4D0EA2B /* FileTransferPage.swift in Sources */,
+				8CECC96FEA012843555F7F8D /* FileTransferViewController.swift in Sources */,
 				4E0E07201D15B47A69732148 /* Generic.swift in Sources */,
-				B7E46F6E3621804D80A5BE16 /* HomeView.swift in Sources */,
-				8A07521B9F79187B9B9B0F83 /* IdentitiesView.swift in Sources */,
+				06D4A0BA87A84405B9918E7A /* HomeViewController.swift in Sources */,
+				47B64BD0228A5DDC8F61942C /* IdentitiesViewController.swift in Sources */,
 				1712F0346228EAD47B28C9F8 /* Mac.swift in Sources */,
 				2B6242749F6B87A0ECB35D0B /* MacStatusItem.swift in Sources */,
 				BEB4DE2C2050BCC4316E8C40 /* MacUpdates.swift in Sources */,
-				6847782BF8AA67783B857696 /* MainView.swift in Sources */,
+				8F19C5EC0F0D1E0FB7693908 /* MainWindowController.swift in Sources */,
 				6AC16DD7B59C49A3DE4CAF35 /* MenubarTool.swift in Sources */,
-				B347AFC662FEA41D342D2394 /* MonitorPage.swift in Sources */,
+				C733C8DE3443234D09EAB7F0 /* MonitorViewController.swift in Sources */,
 				14821D2BEB0AF7EE8F14421A /* OpenSSHConfigResolver.swift in Sources */,
-				0D996008869B53B9E095749C /* PageScaffold.swift in Sources */,
+				5F52B5E3422A43A51B01FD28 /* PageFactory.swift in Sources */,
 				CF37E0D0838256CCF710E5CA /* PickerSheets.swift in Sources */,
-				742B1D1D68A0C95C3886F494 /* PortForwardView.swift in Sources */,
+				C4B0CBEA3CEDC755174913C5 /* PortForwardViewController.swift in Sources */,
 				E6B055B6F5DC499B463F136E /* PresentError.swift in Sources */,
 				2CF9355F185C210EA397816B /* SSHAgentKeys.swift in Sources */,
-				A1376A08C03541305FE6BA99 /* SSHConfigImportSheet.swift in Sources */,
+				5A7861A6A394931558E20377 /* SSHConfigImportViewController.swift in Sources */,
 				D228D67549129E4CB2A357B6 /* ServerActions.swift in Sources */,
-				EB87D94F557DAFC57811CD08 /* ServerEditorDialog.swift in Sources */,
-				ECD3BB0A68E4995B319A09DF /* ServersView.swift in Sources */,
-				BD3114CB7B4AEB7FD75D9F78 /* SettingsView.swift in Sources */,
+				B1F7F8B975E1AE2CE2C05F18 /* ServerEditorViewController.swift in Sources */,
+				66CFA44D3265C1A0AC8C70C8 /* ServerInspectorViewController.swift in Sources */,
+				3698921188EF0637E777FE4E /* ServerMenuBuilder.swift in Sources */,
+				B79C134C5B36E719D1B1E904 /* ServersViewController.swift in Sources */,
+				ED6E6857AFA96145481EB81B /* SettingsViewController.swift in Sources */,
 				0DC4C788F8B5EC6EC2B64532 /* SidebarSlide.swift in Sources */,
-				69FFECCDAACA590F05A1F963 /* SidebarView.swift in Sources */,
-				4D8520C6A941E8188A7D2F17 /* SnippetEditorSheet.swift in Sources */,
-				D3CDEBCD8F8F7C158C37684E /* SnippetsView.swift in Sources */,
+				1DC201B9D54C346453CDC205 /* SidebarViewController.swift in Sources */,
+				BE3E55DDC3EF32DC16E46995 /* SnippetsViewController.swift in Sources */,
 				F1711314D089AB7A5A4E9E09 /* StatusItem+Loop.swift in Sources */,
 				489AF44AD472CC65ACB57634 /* StatusItem.swift in Sources */,
 				11B537FA4478F90533B25DD9 /* SyncedSettings.swift in Sources */,
 				EACDC3F0CDA599CFD2B1BE38 /* TamioApp.swift in Sources */,
 				75E3C140B9C2A211EA3C9842 /* TerminalManager+Context.swift in Sources */,
 				71658A0D61BE1808D86BAA58 /* TerminalManager.swift in Sources */,
-				70204E86A5AF22D8ED6C79E8 /* TerminalPage.swift in Sources */,
-				B7855385DAEB2E20982F2AB8 /* TerminalSnippetPanel.swift in Sources */,
+				52E3F28791979EB90A7D6A40 /* TerminalViewController.swift in Sources */,
 				4C93A467D097E649F9C04073 /* UpdateCenter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -804,10 +790,6 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../Foundation/MachineStatusView;
 		};
-		6D7CA2BC107358F16F87CA66 /* XCLocalSwiftPackageReference "../../Foundation/SymbolPicker" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../Foundation/SymbolPicker;
-		};
 		76550DCECBD2080199E4F283 /* XCLocalSwiftPackageReference "../../Foundation/TamioTerminal" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../Foundation/TamioTerminal;
@@ -822,10 +804,6 @@
 		1987DCCA328D465E700EAF67 /* MachineStatus */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MachineStatus;
-		};
-		494A60B5E6422F9A68176956 /* SymbolPicker */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = SymbolPicker;
 		};
 		900B91A7225C8DDE182DAFFA /* TamioTerminal */ = {
 			isa = XCSwiftPackageProductDependency;

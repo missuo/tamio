@@ -196,3 +196,106 @@ private final class WeakBox<Value: AnyObject> {
     weak var value: Value?
     init(_ value: Value) { self.value = value }
 }
+
+/// Pure UIKit Runestone code editor view (zero SwiftUI).
+@MainActor
+public final class NativeCodeEditorView: UIView, TextViewDelegate {
+    public let textView = TextView()
+    public var onTextChange: ((String) -> Void)?
+    public var onCaretChange: ((EditorCaret) -> Void)?
+
+    public private(set) var language: EditorLanguage = .plain
+    public var fontSize: CGFloat = 13
+
+    public var wrapsLines: Bool {
+        get { textView.isLineWrappingEnabled }
+        set { textView.isLineWrappingEnabled = newValue }
+    }
+
+    public var text: String {
+        textView.text
+    }
+
+    private var loads = 0
+
+    public init(language: EditorLanguage = .plain, wrapsLines: Bool = false, fontSize: CGFloat = 13) {
+        self.language = language
+        self.fontSize = fontSize
+        super.init(frame: .zero)
+
+        textView.backgroundColor = .clear
+        textView.editorDelegate = self
+        textView.showLineNumbers = true
+        textView.lineSelectionDisplayType = .line
+        textView.gutterLeadingPadding = 12
+        textView.gutterTrailingPadding = 8
+        textView.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 8)
+        textView.lineHeightMultiplier = 1.2
+        textView.autocorrectionType = .no
+        textView.autocapitalizationType = .none
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.smartInsertDeleteType = .no
+        textView.spellCheckingType = .no
+        textView.characterPairs = [Pair("(", ")"), Pair("[", "]"), Pair("{", "}"), Pair("\"", "\""), Pair("'", "'")]
+        textView.isFindInteractionEnabled = true
+        textView.verticalOverscrollFactor = 0.4
+        textView.isLineWrappingEnabled = wrapsLines
+        textView.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(textView)
+        NSLayoutConstraint.activate([
+            textView.topAnchor.constraint(equalTo: topAnchor),
+            textView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            textView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    public func load(text: String, language: EditorLanguage) {
+        self.language = language
+        switch EditorIndentation.detect(in: text) {
+        case .tabs: textView.indentStrategy = .tab(length: 4)
+        case let .spaces(width): textView.indentStrategy = .space(length: width)
+        }
+        let theme = EditorTheme(size: fontSize)
+        let ts = language.treeSitter
+        let loadedLanguage = language
+        nonisolated(unsafe) let weakView = WeakBox(textView)
+        textView.isEditable = false
+        loads += 1
+        let loadToken = loads
+        DispatchQueue.global(qos: .userInitiated).async {
+            let state: TextViewState = ts.map { TextViewState(text: text, theme: theme, language: $0) }
+                ?? TextViewState(text: text, theme: theme)
+            nonisolated(unsafe) let ready = state
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loads == loadToken, let view = weakView.value else { return }
+                view.setState(ready)
+                view.isEditable = true
+                if self.language != loadedLanguage {
+                    view.setLanguageMode(self.language.treeSitter.map { TreeSitterLanguageMode(language: $0) } ?? PlainTextLanguageMode())
+                }
+            }
+        }
+    }
+
+    public func setLanguage(_ newLanguage: EditorLanguage) {
+        guard newLanguage != language else { return }
+        language = newLanguage
+        textView.setLanguageMode(newLanguage.treeSitter.map { TreeSitterLanguageMode(language: $0) } ?? PlainTextLanguageMode())
+    }
+
+    public func textViewDidChange(_ textView: TextView) {
+        onTextChange?(textView.text)
+    }
+
+    public func textViewDidChangeSelection(_ textView: TextView) {
+        if let location = textView.textLocation(at: textView.selectedRange.location) {
+            onCaretChange?(EditorCaret(line: location.lineNumber + 1, column: location.column + 1))
+        }
+    }
+}

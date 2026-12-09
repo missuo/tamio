@@ -5,8 +5,8 @@
 //  Created by Lakr Aream on 2022/2/9.
 //
 
+import Foundation
 import TamioModule
-import SwiftUI
 
 extension Dialogs {
     /// ConfirmDialog: the title names the thing, one sentence of consequence,

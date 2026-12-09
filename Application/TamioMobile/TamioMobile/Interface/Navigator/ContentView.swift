@@ -2,86 +2,108 @@
 //  ContentView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/2.
-//
-//  iPhone uses a tab bar: Home · Servers · Sessions · Snippets · More.
-//  iPad keeps the macOS sidebar layout.
+//  Pure UIKit adaptive root shell:
+//  - Compact (iPhone): UITabBarController (Home · Servers · Sessions · Snippets · More)
+//  - Regular (iPad): UISplitViewController with native sidebar & cached detail pages.
 //
 
+import Combine
 import MachineStatusView
+import TamioDesign
 import TamioModule
-import SwiftUI
+import UIKit
 
-struct ContentView: View {
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+@MainActor
+final class RootContainerViewController: UIViewController {
+    private var currentChild: UIViewController?
+    private var isCompactLayout: Bool?
 
-    var body: some View {
-        Group {
-            if horizontalSizeClass == .compact {
-                TabsView()
-            } else {
-                SidebarView()
-            }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        view.tintColor = .rxAccent
+        applyLayout(compact: traitCollection.horizontalSizeClass == .compact)
+        registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (self: Self, _) in
+            self.applyLayout(compact: self.traitCollection.horizontalSizeClass == .compact)
         }
-        .tint(.rxAccent)
+    }
+
+    private func applyLayout(compact: Bool) {
+        guard isCompactLayout != compact else { return }
+        isCompactLayout = compact
+
+        if let existing = currentChild {
+            existing.willMove(toParent: nil)
+            existing.view.removeFromSuperview()
+            existing.removeFromParent()
+        }
+
+        let next: UIViewController = compact ? CompactTabBarController() : PadSplitViewController()
+        addChild(next)
+        view.addSubview(next.view)
+        next.view.rxPinEdges(to: view)
+        next.didMove(toParent: self)
+        currentChild = next
     }
 }
 
-enum AppTab: Hashable {
-    case home
-    case servers
-    case sessions
-    case snippets
-    case more
-}
+// MARK: - iPhone Tab Bar
 
-/// The iPhone tab bar.
-struct TabsView: View {
-    @State private var selection: AppTab = {
+@MainActor
+final class CompactTabBarController: UITabBarController {
+    private var cancellables = Set<AnyCancellable>()
+    private var sessionsNav: UINavigationController!
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.tintColor = .rxAccent
+
+        let home = UINavigationController(rootViewController: HomeViewController())
+        home.tabBarItem = UITabBarItem(title: String(localized: "Home"), image: UIImage(systemName: "house"), tag: 0)
+
+        let servers = UINavigationController(rootViewController: ServersViewController())
+        servers.tabBarItem = UITabBarItem(title: String(localized: "Servers"), image: UIImage(systemName: "server.rack"), tag: 1)
+
+        let sessions = UINavigationController(rootViewController: SessionsViewController())
+        sessions.tabBarItem = UITabBarItem(title: String(localized: "Sessions"), image: UIImage(systemName: "terminal"), tag: 2)
+        sessionsNav = sessions
+
+        let snippets = UINavigationController(rootViewController: SnippetViewController())
+        snippets.tabBarItem = UITabBarItem(title: String(localized: "Snippets"), image: UIImage(systemName: "chevron.left.forwardslash.chevron.right"), tag: 3)
+
+        let more = UINavigationController(rootViewController: MoreViewController())
+        more.tabBarItem = UITabBarItem(title: String(localized: "More"), image: UIImage(systemName: "ellipsis"), tag: 4)
+
+        viewControllers = [home, servers, sessions, snippets, more]
+
         #if DEBUG
-            // TAMIO_PREVIEW_TAB=servers starts a debug build on that tab.
             switch ProcessInfo.processInfo.environment["TAMIO_PREVIEW_TAB"] {
-            case "servers": return .servers
-            case "sessions": return .sessions
-            case "snippets": return .snippets
-            case "more": return .more
+            case "servers": selectedIndex = 1
+            case "sessions": selectedIndex = 2
+            case "snippets": selectedIndex = 3
+            case "more": selectedIndex = 4
             default: break
             }
         #endif
-        return .home
-    }()
-    @ObservedObject var terminals = TerminalManager.shared
-    @ObservedObject var monitors = MonitorCenter.shared
-    @ObservedObject var transfers = FileTransferManager.shared
 
-    var sessionCount: Int {
-        terminals.terminals.count + monitors.sessions.count + transfers.transfers.count
-    }
-
-    var body: some View {
-        TabView(selection: $selection) {
-            NavigationStack { HomeView() }
-                .tabItem { Label("Home", systemImage: "house") }
-                .tag(AppTab.home)
-            NavigationStack { ServersView() }
-                .tabItem { Label("Servers", systemImage: "server.rack") }
-                .tag(AppTab.servers)
-            NavigationStack { SessionsView() }
-                .tabItem { Label("Sessions", systemImage: "terminal") }
-                .badge(sessionCount)
-                .tag(AppTab.sessions)
-            NavigationStack { SnippetView() }
-                .tabItem { Label("Snippets", systemImage: "chevron.left.forwardslash.chevron.right") }
-                .tag(AppTab.snippets)
-            NavigationStack { MoreView() }
-                .tabItem { Label("More", systemImage: "ellipsis") }
-                .tag(AppTab.more)
+        Publishers.CombineLatest3(
+            TerminalManager.shared.$terminals,
+            MonitorCenter.shared.$sessions,
+            FileTransferManager.shared.$transfers
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] t, m, f in
+            let count = t.count + m.count + f.count
+            self?.sessionsNav.tabBarItem.badgeValue = count > 0 ? "\(count)" : nil
         }
+        .store(in: &cancellables)
     }
 }
 
-/// iPad: Home, Manage, Sessions, File Transfer, Settings.
-struct SidebarView: View {
+// MARK: - iPad Split View
+
+@MainActor
+final class PadSplitViewController: UISplitViewController {
     enum Route: Hashable {
         case home
         case servers
@@ -94,282 +116,474 @@ struct SidebarView: View {
         case transfer(UUID)
     }
 
-    @EnvironmentObject var store: TamioStore
-    @ObservedObject var terminals = TerminalManager.shared
-    @ObservedObject var monitors = MonitorCenter.shared
-    @ObservedObject var transfers = FileTransferManager.shared
-    @State private var selection: Route? = {
+    private let sidebarVC = PadSidebarViewController()
+    private let detailNav = UINavigationController()
+    private var cachedPlaces: [Route: UIViewController] = [:]
+    private var currentRoute: Route = .home
+
+    init() {
+        super.init(style: .doubleColumn)
+        preferredDisplayMode = .oneBesideSecondary
+        preferredSplitBehavior = .tile
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.tintColor = .rxAccent
+        sidebarVC.onSelectRoute = { [weak self] route in
+            self?.navigate(to: route)
+        }
+        let sidebarNav = UINavigationController(rootViewController: sidebarVC)
+        setViewController(sidebarNav, for: .primary)
+        setViewController(detailNav, for: .secondary)
+
+        var initial: Route = .home
         #if DEBUG
-            // TAMIO_PREVIEW_ROUTE=servers starts a debug build on that page.
             switch ProcessInfo.processInfo.environment["TAMIO_PREVIEW_ROUTE"] {
-            case "servers": return .servers
-            case "identities": return .identities
-            case "snippets": return .snippets
-            case "portforward": return .portForward
-            case "settings": return .settings
+            case "servers": initial = .servers
+            case "identities": initial = .identities
+            case "snippets": initial = .snippets
+            case "portforward": initial = .portForward
+            case "settings": initial = .settings
             default: break
             }
         #endif
-        return .home
-    }()
+        navigate(to: initial)
+        sidebarVC.select(route: initial)
+    }
 
-    var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                Label("Home", systemImage: "house").tag(Route.home)
-                Section("Manage") {
-                    row("Servers", "server.rack", .servers, badge: store.machineGroup.count)
-                    row("Identities", "person", .identities, badge: store.identityGroup.count)
-                    row("Snippets", "chevron.left.forwardslash.chevron.right", .snippets, badge: store.snippetGroup.count)
-                    row("Port Forward", "arrow.right", .portForward, badge: store.portForwardGroup.count)
-                }
-                if !terminals.terminals.isEmpty || !monitors.sessions.isEmpty {
-                    Section("Sessions") {
-                        ForEach(terminals.terminals) { context in
-                            Label(context.navigationTitle, systemImage: "terminal")
-                                .tag(Route.terminal(context.id))
-                                .swipeActions { closeButton { TerminalManager.shared.end(for: context.id) } }
-                        }
-                        ForEach(monitors.sessions) { session in
-                            Label(session.machine.name, systemImage: "waveform.path.ecg")
-                                .tag(Route.monitor(session.id))
-                                .swipeActions { closeButton { MonitorCenter.shared.end(session.id) } }
-                        }
-                    }
-                }
-                if !transfers.transfers.isEmpty {
-                    Section("File Transfer") {
-                        ForEach(transfers.transfers) { context in
-                            Label(context.machine.name, systemImage: "arrow.up.arrow.down")
-                                .tag(Route.transfer(context.id))
-                                .swipeActions { closeButton { FileTransferManager.shared.end(for: context.id) } }
-                        }
-                    }
-                }
-                Section {
-                    Label("Settings", systemImage: "gearshape").tag(Route.settings)
-                }
+    private func navigate(to route: Route) {
+        currentRoute = route
+        let vc = resolveViewController(for: route)
+        detailNav.setViewControllers([vc], animated: false)
+    }
+
+    private func resolveViewController(for route: Route) -> UIViewController {
+        switch route {
+        case .home, .servers, .identities, .snippets, .portForward, .settings:
+            if let cached = cachedPlaces[route] { return cached }
+            let vc: UIViewController
+            switch route {
+            case .home: vc = HomeViewController()
+            case .servers: vc = ServersViewController()
+            case .identities: vc = IdentityViewController()
+            case .snippets: vc = SnippetViewController()
+            case .portForward: vc = PortForwardViewController()
+            case .settings: vc = SettingsViewController()
+            default: vc = HomeViewController()
             }
-            .navigationTitle("Tamio")
-            .scrollContentBackground(.hidden)
-            .background(RXBackdrop().ignoresSafeArea())
-        } detail: {
-            NavigationStack {
-                detail
-            }
-        }
-    }
+            cachedPlaces[route] = vc
+            return vc
 
-    func row(_ title: String, _ icon: String, _ route: Route, badge: Int) -> some View {
-        Label(title, systemImage: icon)
-            .badge(badge)
-            .tag(route)
-    }
-
-    func closeButton(_ action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label("Close", systemImage: "xmark")
-        }
-    }
-
-    @ViewBuilder var detail: some View {
-        switch selection ?? .home {
-        case .home: HomeView()
-        case .servers: ServersView()
-        case .identities: IdentityView()
-        case .snippets: SnippetView()
-        case .portForward: PortForwardView()
-        case .settings: SettingView()
         case let .terminal(id):
-            if let context = terminals.terminals.first(where: { $0.id == id }) {
-                TerminalView(context: context).id(id)
-            } else {
-                sessionGone
+            if let ctx = TerminalManager.shared.terminals.first(where: { $0.id == id }) {
+                return TerminalViewController(context: ctx)
             }
+            return resolveViewController(for: .home)
+
         case let .monitor(id):
-            if let session = monitors.session(withID: id) {
-                MonitorView(session: session).id(id)
-            } else {
-                sessionGone
+            if let session = MonitorCenter.shared.session(withID: id) {
+                return MonitorViewController(session: session)
             }
+            return resolveViewController(for: .home)
+
         case let .transfer(id):
-            if let context = transfers.transfers.first(where: { $0.id == id }) {
-                FileTransferView(context: context).id(id)
+            if let ctx = FileTransferManager.shared.transfers.first(where: { $0.id == id }) {
+                return FileTransferViewController(context: ctx)
+            }
+            return resolveViewController(for: .home)
+        }
+    }
+}
+
+@MainActor
+private final class PadSidebarViewController: UITableViewController {
+    typealias Route = PadSplitViewController.Route
+
+    var onSelectRoute: ((Route) -> Void)?
+
+    private struct SectionModel {
+        let title: String?
+        let items: [RowItem]
+    }
+
+    private struct RowItem {
+        let title: String
+        let icon: String
+        let route: Route
+        let badge: Int?
+        let closeAction: (() -> Void)?
+    }
+
+    private var sections: [SectionModel] = []
+    private var selectedRoute: Route = .home
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        super.init(style: .insetGrouped)
+        title = "Tamio"
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        bindState()
+        rebuild()
+    }
+
+    func select(route: Route) {
+        selectedRoute = route
+        highlightSelection()
+    }
+
+    private func bindState() {
+        TamioStore.shared.objectWillChange
+            .throttle(for: .milliseconds(100), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.rebuild() }
+            .store(in: &cancellables)
+
+        Publishers.CombineLatest3(
+            TerminalManager.shared.$terminals,
+            MonitorCenter.shared.$sessions,
+            FileTransferManager.shared.$transfers
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _, _, _ in self?.rebuild() }
+        .store(in: &cancellables)
+    }
+
+    private func rebuild() {
+        let store = TamioStore.shared
+        var out: [SectionModel] = [
+            SectionModel(title: nil, items: [
+                RowItem(title: String(localized: "Home"), icon: "house", route: .home, badge: nil, closeAction: nil),
+            ]),
+            SectionModel(title: String(localized: "Manage"), items: [
+                RowItem(title: String(localized: "Servers"), icon: "server.rack", route: .servers, badge: store.machineGroup.count, closeAction: nil),
+                RowItem(title: String(localized: "Identities"), icon: "person", route: .identities, badge: store.identityGroup.count, closeAction: nil),
+                RowItem(title: String(localized: "Snippets"), icon: "chevron.left.forwardslash.chevron.right", route: .snippets, badge: store.snippetGroup.count, closeAction: nil),
+                RowItem(title: String(localized: "Port Forward"), icon: "arrow.right", route: .portForward, badge: store.portForwardGroup.count, closeAction: nil),
+            ]),
+        ]
+
+        var sessionItems: [RowItem] = []
+        for ctx in TerminalManager.shared.terminals {
+            sessionItems.append(RowItem(title: ctx.navigationTitle, icon: "terminal", route: .terminal(ctx.id), badge: nil) {
+                TerminalManager.shared.end(for: ctx.id)
+            })
+        }
+        for s in MonitorCenter.shared.sessions {
+            sessionItems.append(RowItem(title: s.machine.name, icon: "waveform.path.ecg", route: .monitor(s.id), badge: nil) {
+                MonitorCenter.shared.end(s.id)
+            })
+        }
+        if !sessionItems.isEmpty {
+            out.append(SectionModel(title: String(localized: "Sessions"), items: sessionItems))
+        }
+
+        let transferItems = FileTransferManager.shared.transfers.map { ctx in
+            RowItem(title: ctx.machine.name, icon: "arrow.up.arrow.down", route: .transfer(ctx.id), badge: nil) {
+                FileTransferManager.shared.end(for: ctx.id)
+            }
+        }
+        if !transferItems.isEmpty {
+            out.append(SectionModel(title: String(localized: "File Transfer"), items: transferItems))
+        }
+
+        out.append(SectionModel(title: nil, items: [
+            RowItem(title: String(localized: "Settings"), icon: "gearshape", route: .settings, badge: nil, closeAction: nil),
+        ]))
+
+        sections = out
+        tableView.reloadData()
+        highlightSelection()
+    }
+
+    private func highlightSelection() {
+        for (sIdx, sec) in sections.enumerated() {
+            if let rIdx = sec.items.firstIndex(where: { $0.route == selectedRoute }) {
+                tableView.selectRow(at: IndexPath(row: rIdx, section: sIdx), animated: false, scrollPosition: .none)
+                return
+            }
+        }
+    }
+
+    override func numberOfSections(in _: UITableView) -> Int { sections.count }
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].items.count }
+    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].title }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        let item = sections[indexPath.section].items[indexPath.row]
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.text = item.title
+        cfg.image = UIImage(systemName: item.icon)
+        cfg.imageProperties.tintColor = .rxAccent
+        if let badge = item.badge, badge > 0 {
+            cfg.secondaryText = "\(badge)"
+            cfg.secondaryTextProperties.color = .rxInkSecondary
+        }
+        cell.contentConfiguration = cfg
+        cell.backgroundColor = .rxSurface
+        return cell
+    }
+
+    override func tableView(_: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let item = sections[indexPath.section].items[indexPath.row]
+        selectedRoute = item.route
+        onSelectRoute?(item.route)
+    }
+
+    override func tableView(
+        _: UITableView,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+        guard let close = sections[indexPath.section].items[indexPath.row].closeAction else { return nil }
+        let action = UIContextualAction(style: .destructive, title: String(localized: "Close")) { _, _, done in
+            close()
+            done(true)
+        }
+        action.image = UIImage(systemName: "xmark")
+        return UISwipeActionsConfiguration(actions: [action])
+    }
+}
+
+// MARK: - Sessions Tab (iPhone)
+
+@MainActor
+final class SessionsViewController: UITableViewController {
+    private var cancellables = Set<AnyCancellable>()
+    private var emptyView: UIView?
+
+    private enum SessionEntry {
+        case terminal(TerminalContext)
+        case monitor(MonitorSession)
+        case transfer(FileTransferContext)
+    }
+
+    private struct Section {
+        let title: String
+        let items: [SessionEntry]
+    }
+
+    private var sections: [Section] = []
+
+    init() {
+        super.init(style: .insetGrouped)
+        title = String(localized: "Sessions")
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+
+        Publishers.CombineLatest3(
+            TerminalManager.shared.$terminals,
+            MonitorCenter.shared.$sessions,
+            FileTransferManager.shared.$transfers
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _, _, _ in self?.rebuild() }
+        .store(in: &cancellables)
+
+        rebuild()
+    }
+
+    private func rebuild() {
+        var out: [Section] = []
+        let terms = TerminalManager.shared.terminals
+        if !terms.isEmpty {
+            out.append(Section(title: String(localized: "Terminals"), items: terms.map { .terminal($0) }))
+        }
+        let mons = MonitorCenter.shared.sessions
+        if !mons.isEmpty {
+            out.append(Section(title: String(localized: "Monitors"), items: mons.map { .monitor($0) }))
+        }
+        let xfers = FileTransferManager.shared.transfers
+        if !xfers.isEmpty {
+            out.append(Section(title: String(localized: "File Transfers"), items: xfers.map { .transfer($0) }))
+        }
+        sections = out
+        if out.isEmpty {
+            tableView.backgroundView = RXUIEmptyStateView(icon: "terminal", title: String(localized: "No sessions"), message: "")
+        } else {
+            tableView.backgroundView = nil
+        }
+        tableView.reloadData()
+    }
+
+    override func numberOfSections(in _: UITableView) -> Int { sections.count }
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].items.count }
+    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].title }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        var cfg = cell.defaultContentConfiguration()
+        switch sections[indexPath.section].items[indexPath.row] {
+        case let .terminal(ctx):
+            cfg.text = ctx.navigationTitle
+            cfg.image = UIImage(systemName: "terminal")
+        case let .monitor(session):
+            cfg.text = session.machine.name
+            cfg.image = UIImage(systemName: "waveform.path.ecg")
+        case let .transfer(ctx):
+            cfg.text = ctx.machine.name
+            cfg.image = UIImage(systemName: "arrow.up.arrow.down")
+        }
+        cfg.imageProperties.tintColor = .rxInkSecondary
+        cell.contentConfiguration = cfg
+        cell.accessoryType = .disclosureIndicator
+        cell.backgroundColor = .rxSurface
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        switch sections[indexPath.section].items[indexPath.row] {
+        case let .terminal(ctx):
+            navigationController?.pushViewController(TerminalViewController(context: ctx), animated: true)
+        case let .monitor(session):
+            navigationController?.pushViewController(MonitorViewController(session: session), animated: true)
+        case let .transfer(ctx):
+            navigationController?.pushViewController(FileTransferViewController(context: ctx), animated: true)
+        }
+    }
+
+    override func tableView(
+        _: UITableView,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+        let item = sections[indexPath.section].items[indexPath.row]
+        let action = UIContextualAction(style: .destructive, title: String(localized: "Close")) { _, _, done in
+            switch item {
+            case let .terminal(ctx): TerminalManager.shared.end(for: ctx.id)
+            case let .monitor(s): MonitorCenter.shared.end(s.id)
+            case let .transfer(ctx): FileTransferManager.shared.end(for: ctx.id)
+            }
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [action])
+    }
+}
+
+// MARK: - More Tab (iPhone)
+
+@MainActor
+final class MoreViewController: UITableViewController {
+    private var cancellables = Set<AnyCancellable>()
+    private var didPreviewPush = false
+
+    init() {
+        super.init(style: .insetGrouped)
+        title = String(localized: "More")
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "more")
+        TamioStore.shared.objectWillChange
+            .throttle(for: .milliseconds(150), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.tableView.reloadData() }
+            .store(in: &cancellables)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        #if DEBUG
+            guard !didPreviewPush else { return }
+            didPreviewPush = true
+            switch ProcessInfo.processInfo.environment["TAMIO_PREVIEW_MORE"] {
+            case "identities": navigationController?.pushViewController(IdentityViewController(), animated: false)
+            case "portforward": navigationController?.pushViewController(PortForwardViewController(), animated: false)
+            case "settings": navigationController?.pushViewController(SettingsViewController(), animated: false)
+            default: break
+            }
+        #endif
+    }
+
+    override func numberOfSections(in _: UITableView) -> Int { 2 }
+
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? 2 : 4
+    }
+
+    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? String(localized: "Manage") : String(localized: "App")
+    }
+
+    override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == 1 ? appVersion : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "more", for: indexPath)
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.imageProperties.tintColor = .rxAccent
+        let store = TamioStore.shared
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                cfg.text = String(localized: "Identities")
+                cfg.image = UIImage(systemName: "person")
+                cfg.secondaryText = "\(store.identityGroup.count)"
             } else {
-                sessionGone
+                cfg.text = String(localized: "Port Forward")
+                cfg.image = UIImage(systemName: "arrow.right")
+                cfg.secondaryText = "\(store.portForwardGroup.count)"
+            }
+        } else {
+            switch indexPath.row {
+            case 0:
+                cfg.text = String(localized: "Settings")
+                cfg.image = UIImage(systemName: "gearshape")
+            case 1:
+                cfg.text = String(localized: "Logs")
+                cfg.image = UIImage(systemName: "doc.text.magnifyingglass")
+            case 2:
+                cfg.text = String(localized: "License")
+                cfg.image = UIImage(systemName: "doc.text")
+            default:
+                cfg.text = String(localized: "Source Code")
+                cfg.image = UIImage(systemName: "chevron.left.forwardslash.chevron.right")
             }
         }
+        cell.contentConfiguration = cfg
+        cell.accessoryType = .disclosureIndicator
+        cell.backgroundColor = .rxSurface
+        return cell
     }
 
-    /// The selection pointed at a session that is gone: show Home and drop
-    /// the dangling selection.
-    var sessionGone: some View {
-        HomeView()
-            .onAppear { selection = .home }
-    }
-}
-
-/// Terminals, monitors and transfers that are open.
-struct SessionsView: View {
-    @ObservedObject var terminals = TerminalManager.shared
-    @ObservedObject var monitors = MonitorCenter.shared
-    @ObservedObject var transfers = FileTransferManager.shared
-
-    var body: some View {
-        Group {
-            if terminals.terminals.isEmpty, monitors.sessions.isEmpty, transfers.transfers.isEmpty {
-                EmptyStateView(
-                    "No sessions",
-                    systemImage: "terminal",
-                    message: ""
-                )
-                .frame(maxHeight: .infinity)
-                .background(RXBackdrop().ignoresSafeArea())
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                navigationController?.pushViewController(IdentityViewController(), animated: true)
             } else {
-                List {
-                    if !terminals.terminals.isEmpty {
-                        Section {
-                            ForEach(terminals.terminals) { context in
-                                NavigationLink {
-                                    TerminalView(context: context)
-                                } label: {
-                                    SessionRow(title: context.navigationTitle, systemImage: "terminal")
-                                }
-                                .swipeActions { Button("Close", role: .destructive) { TerminalManager.shared.end(for: context.id) } }
-                                .rxListRow()
-                            }
-                        } header: { RXSectionHeader("Terminals") }
-                    }
-                    if !monitors.sessions.isEmpty {
-                        Section {
-                            ForEach(monitors.sessions) { session in
-                                NavigationLink {
-                                    MonitorView(session: session)
-                                } label: {
-                                    MonitorSessionRow(session: session)
-                                }
-                                .swipeActions { Button("Close", role: .destructive) { MonitorCenter.shared.end(session.id) } }
-                                .rxListRow()
-                            }
-                        } header: { RXSectionHeader("Monitors") }
-                    }
-                    if !transfers.transfers.isEmpty {
-                        Section {
-                            ForEach(transfers.transfers) { context in
-                                NavigationLink {
-                                    FileTransferView(context: context)
-                                } label: {
-                                    SessionRow(title: context.machine.name, systemImage: "arrow.up.arrow.down")
-                                }
-                                .swipeActions { Button("Close", role: .destructive) { FileTransferManager.shared.end(for: context.id) } }
-                                .rxListRow()
-                            }
-                        } header: { RXSectionHeader("File Transfers") }
-                    }
-                }
-                .rxGroupedList()
+                navigationController?.pushViewController(PortForwardViewController(), animated: true)
             }
-        }
-        .navigationTitle("Sessions")
-    }
-}
-
-struct SessionRow: View {
-    let title: String
-    let systemImage: String
-
-    var body: some View {
-        HStack(spacing: RX.Space.s3) {
-            Image(systemName: systemImage)
-                .foregroundStyle(.rxInkSecondary)
-                .frame(width: 22)
-            Text(title)
-                .font(.body)
-                .foregroundStyle(.rxInk)
-                .lineLimit(1)
-            Spacer()
-        }
-    }
-}
-
-private struct MonitorSessionRow: View {
-    @ObservedObject var session: MonitorSession
-    var body: some View {
-        SessionRow(title: session.machine.name, systemImage: "waveform.path.ecg")
-    }
-}
-
-/// Identities, Port Forward, Settings, About, Logs, License.
-struct MoreView: View {
-    @EnvironmentObject var store: TamioStore
-    @State private var pushed: Destination?
-
-    enum Destination: Hashable { case identities, portForward, settings }
-
-    var body: some View {
-        list
-            // The destinations the rows link to, reachable by state too: a
-            // debug build started with TAMIO_PREVIEW_MORE=identities,
-            // portforward or settings opens that page.
-            .navigationDestination(item: $pushed) { destination in
-                switch destination {
-                case .identities: IdentityView()
-                case .portForward: PortForwardView()
-                case .settings: SettingView()
+        } else {
+            switch indexPath.row {
+            case 0: navigationController?.pushViewController(SettingsViewController(), animated: true)
+            case 1: navigationController?.pushViewController(LogViewController(), animated: true)
+            case 2: navigationController?.pushViewController(LicenseViewController(), animated: true)
+            default:
+                if let url = URL(string: "https://github.com/missuo/tamio") {
+                    UIBridge.open(url: url)
                 }
-            }
-            .onAppear {
-                #if DEBUG
-                    switch ProcessInfo.processInfo.environment["TAMIO_PREVIEW_MORE"] {
-                    case "identities": pushed = .identities
-                    case "portforward": pushed = .portForward
-                    case "settings": pushed = .settings
-                    default: break
-                    }
-                #endif
-            }
-    }
-
-    var list: some View {
-        List {
-            Section {
-                NavigationLink { IdentityView() } label: {
-                    moreRow("Identities", "person", count: store.identityGroup.count)
-                }
-                .rxListRow()
-                NavigationLink { PortForwardView() } label: {
-                    moreRow("Port Forward", "arrow.right", count: store.portForwardGroup.count)
-                }
-                .rxListRow()
-            } header: { RXSectionHeader("Manage") }
-            Section {
-                NavigationLink { SettingView() } label: { moreRow("Settings", "gearshape") }
-                    .rxListRow()
-                NavigationLink { LogView() } label: { moreRow("Logs", "doc.text.magnifyingglass") }
-                    .rxListRow()
-                NavigationLink { LicenseView() } label: { moreRow("License", "doc.text") }
-                    .rxListRow()
-                Link(destination: URL(string: "https://github.com/missuo/tamio")!) {
-                    moreRow("Source Code", "chevron.left.forwardslash.chevron.right")
-                }
-                .rxListRow()
-            } header: { RXSectionHeader("App") } footer: {
-                Text(appVersion)
-            }
-        }
-        .rxGroupedList()
-        .navigationTitle("More")
-    }
-
-    func moreRow(_ title: String, _ icon: String, count: Int? = nil) -> some View {
-        HStack(spacing: RX.Space.s3) {
-            Image(systemName: icon)
-                .foregroundStyle(.rxAccent)
-                .frame(width: 22)
-            Text(title).foregroundStyle(.rxInk)
-            Spacer()
-            if let count {
-                Text("\(count)").foregroundStyle(.rxInkSecondary).monospacedDigit()
             }
         }
     }

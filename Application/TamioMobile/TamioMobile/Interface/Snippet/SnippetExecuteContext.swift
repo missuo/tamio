@@ -2,13 +2,13 @@
 //  SnippetExecuteContext.swift
 //  TamioMobile
 //
-//  The per-server run lives in TamioModule.SnippetExecSession; this
-//  context keeps the batch: terminals, progress and per-server close.
+//  Batch snippet execution context (zero SwiftUI).
 //
 
+import Combine
+import Foundation
 import NSRemoteShell
 import TamioModule
-import SwiftUI
 import TamioTerminal
 
 class SnippetExecuteContext: ObservableObject {
@@ -18,7 +18,6 @@ class SnippetExecuteContext: ObservableObject {
     let terminalGroup: [TamioTerminalView]
 
     @Published var interfaceAllocated = false
-
     @Published var running: [RDMachine] = []
     @Published var completed: [RDMachine] = []
     @Published var hasError: Bool = false
@@ -30,18 +29,9 @@ class SnippetExecuteContext: ObservableObject {
     init(snippet: RDSnippet, machineGroup: [RDMachine]) {
         self.snippet = snippet
         self.machineGroup = machineGroup
-        var buildTermUI = [TamioTerminalView]()
-        machineGroup.forEach { _ in
-            buildTermUI.append(.init())
-        }
-        terminalGroup = buildTermUI
+        terminalGroup = machineGroup.map { _ in TamioTerminalView() }
         totalProgress = Float(machineGroup.count)
-        shellGroup = machineGroup
-            .map { NSRemoteShell.configured(for: $0, timeout: TamioStore.shared.timeoutNumber) }
-    }
-
-    deinit {
-        debugPrint("\(self) \(#function)")
+        shellGroup = machineGroup.map { NSRemoteShell.configured(for: $0, timeout: TamioStore.shared.timeoutNumber) }
     }
 
     func beginBootstrap() {
@@ -60,7 +50,6 @@ class SnippetExecuteContext: ObservableObject {
 
     func updateProgress() {
         onMainThread { [self] in
-            debugPrint("\(self) \(completed.count)")
             completedProgress = Float(completed.count)
             totalProgress = Float(machineGroup.count)
         }
@@ -71,23 +60,14 @@ class SnippetExecuteContext: ObservableObject {
     }
 
     func createExecute(for machine: RDMachine, shell: NSRemoteShell, term: TamioTerminalView) {
-        defer {
-            moveToComplete(for: machine.id)
-        }
-        // Runs on the exec queue; the store read is its worker snapshot.
+        defer { moveToComplete(for: machine.id) }
         term.setTerminalFontSize(with: TamioStore.shared.workerTerminalFontSize)
         term.write("[*] connecting to host...\r\n")
         let outcome = SnippetExecSession(machine: machine, shell: shell).execute(
             snippet.code,
-            onBegin: {
-                term.write("[*] Execute Begin\r\n")
-            },
-            onOutput: { output in
-                term.write(output)
-            },
-            withContinuationHandler: {
-                true // close it to cancel the exec
-            }
+            onBegin: { term.write("[*] Execute Begin\r\n") },
+            onOutput: { term.write($0) },
+            withContinuationHandler: { true }
         )
         switch outcome {
         case .completed:
@@ -104,8 +84,6 @@ class SnippetExecuteContext: ObservableObject {
     func moveToComplete(for mid: RDMachine.ID) {
         onMainThread { [self] in
             defer { updateProgress() }
-            // shellGroup is parallel to machineGroup; running shrinks as
-            // sessions complete, so its index must not be used here.
             if let index = running.firstIndex(where: { $0.id == mid }) {
                 let get = running.remove(at: index)
                 completed.append(get)
@@ -119,8 +97,7 @@ class SnippetExecuteContext: ObservableObject {
     func close(for mid: RDMachine.ID) {
         onMainThread { [self] in
             defer { updateProgress() }
-            let index = machineGroup.firstIndex { $0.id == mid }
-            if let index = index {
+            if let index = machineGroup.firstIndex(where: { $0.id == mid }) {
                 let shell = shellGroup[index]
                 SnippetExecuteContext.queue.async {
                     shell.requestDisconnectAndWait()

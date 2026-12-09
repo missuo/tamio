@@ -6,9 +6,9 @@
 //
 
 import Combine
+import Foundation
 import MachineStatusView
 import TamioModule
-import SwiftUI
 
 extension MenubarStatusItem {
     /// The cat's pace follows CPU load; the title shows upload and download speed.

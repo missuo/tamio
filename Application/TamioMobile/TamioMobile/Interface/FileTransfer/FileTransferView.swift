@@ -2,423 +2,449 @@
 //  FileTransferView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/18.
+//  Pure UIKit SFTP file browser: recycled UITableView, native breadcrumb bar,
+//  isolated transfer progress card, UIDocumentPickerViewController upload,
+//  and Runestone RemoteFileEditorViewController integration.
 //
 
-import TamioModule
+import Combine
 import SPIndicator
-import SwiftUI
+import TamioDesign
+import TamioModule
 import UIKit
 
-struct FileTransferView: View {
-    @ObservedObject var context: FileTransferContext
-    @Environment(\.dismiss) private var dismiss
+@MainActor
+final class FileTransferViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
+    private let context: FileTransferContext
+    private var cancellables = Set<AnyCancellable>()
+    private var searchKey = ""
+    private var filteredFiles: [FileTransferContext.RemoteFile] = []
 
-    @State var openFilePicker: Bool = false
-    @State var searchKey: String = ""
-    /// The remote file open in the editor.
-    @State var editing: EditedFile?
+    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private let progressCard = RXUICardView(cornerRadius: RX.Radius.card)
+    private let progressTitle = UILabel.rxLabel("", font: .rxBodyStrong, color: .rxInk)
+    private let progressDetail = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary)
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let cancelProgressBtn = UIButton(type: .system)
 
-    struct EditedFile: Identifiable {
-        let path: String
-        var id: String { path }
+    private let toolbarScroll = UIScrollView()
+    private let toolbarStack = UIStackView()
+    private let hintLabel = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary, lines: 2)
+
+    init(context: FileTransferContext) {
+        self.context = context
+        super.init(nibName: nil, bundle: nil)
+        title = context.machine.name
     }
 
-    var fileList: [FileTransferContext.RemoteFile] {
-        if searchKey.isEmpty {
-            return context.currentFileList
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        navigationItem.largeTitleDisplayMode = .never
+
+        let search = UISearchController(searchResultsController: nil)
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchResultsUpdater = self
+        search.searchBar.placeholder = String(localized: "Filter")
+        navigationItem.searchController = search
+
+        tableView.backgroundColor = .clear
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.keyboardDismissMode = .onDrag
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "file")
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+
+        // Transfer progress card (isolated from file table)
+        progressBar.tintColor = .rxAccentSolid
+        var cancelCfg = UIButton.Configuration.bordered()
+        cancelCfg.title = String(localized: "Cancel")
+        cancelCfg.baseForegroundColor = .rxDanger
+        cancelCfg.buttonSize = .small
+        cancelProgressBtn.configuration = cancelCfg
+        cancelProgressBtn.addAction(UIAction { [weak self] _ in
+            self?.context.continueCurrentProgress = false
+        }, for: .touchUpInside)
+
+        let pHead = UIStackView(arrangedSubviews: [progressTitle, UIView(), cancelProgressBtn])
+        pHead.axis = .horizontal
+        pHead.alignment = .center
+        let pStack = UIStackView(arrangedSubviews: [UILabel.rxCapsLabel(String(localized: "Transfer")), pHead, progressBar, progressDetail])
+        pStack.axis = .vertical
+        pStack.spacing = 8
+        progressCard.addSubview(pStack)
+        pStack.rxPinEdges(to: progressCard, insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+        progressCard.isHidden = true
+
+        toolbarScroll.showsHorizontalScrollIndicator = false
+        toolbarScroll.translatesAutoresizingMaskIntoConstraints = false
+        toolbarStack.axis = .horizontal
+        toolbarStack.alignment = .center
+        toolbarStack.spacing = 6
+        toolbarStack.translatesAutoresizingMaskIntoConstraints = false
+        toolbarScroll.addSubview(toolbarStack)
+        NSLayoutConstraint.activate([
+            toolbarStack.topAnchor.constraint(equalTo: toolbarScroll.contentLayoutGuide.topAnchor, constant: 4),
+            toolbarStack.bottomAnchor.constraint(equalTo: toolbarScroll.contentLayoutGuide.bottomAnchor, constant: -4),
+            toolbarStack.leadingAnchor.constraint(equalTo: toolbarScroll.contentLayoutGuide.leadingAnchor, constant: 12),
+            toolbarStack.trailingAnchor.constraint(equalTo: toolbarScroll.contentLayoutGuide.trailingAnchor, constant: -12),
+            toolbarStack.heightAnchor.constraint(equalToConstant: 36),
+        ])
+
+        view.addSubview(tableView)
+        view.addSubview(progressCard)
+        view.addSubview(toolbarScroll)
+        view.addSubview(hintLabel)
+
+        NSLayoutConstraint.activate([
+            tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: toolbarScroll.topAnchor),
+
+            progressCard.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            progressCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            progressCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+
+            toolbarScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            toolbarScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            toolbarScroll.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -4),
+            toolbarScroll.heightAnchor.constraint(equalToConstant: 44),
+
+            hintLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            hintLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            hintLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+        ])
+
+        bindContext()
+        refreshAll()
+    }
+
+    private func bindContext() {
+        context.$currentFileList
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reloadFileTable() }
+            .store(in: &cancellables)
+
+        Publishers.CombineLatest3(
+            context.$connected,
+            context.$processConnection,
+            context.$isProgressRunning
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _, _, _ in self?.refreshAll() }
+        .store(in: &cancellables)
+
+        Publishers.CombineLatest3(
+            context.$currentProcessingFile,
+            context.$currentSpeed,
+            context.$currentHint
+        )
+        .throttle(for: .milliseconds(100), scheduler: DispatchQueue.main, latest: true)
+        .sink { [weak self] _, _, _ in self?.refreshProgressOnly() }
+        .store(in: &cancellables)
+
+        context.$currentDir
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.rebuildBottomToolbar() }
+            .store(in: &cancellables)
+    }
+
+    private func refreshAll() {
+        refreshProgressOnly()
+        rebuildBottomToolbar()
+        reloadFileTable()
+    }
+
+    private func refreshProgressOnly() {
+        hintLabel.text = context.currentHint
+        hintLabel.isHidden = context.currentHint.isEmpty
+
+        let busy = context.isProgressRunning || context.processConnection
+        progressCard.isHidden = !busy
+        tableView.isHidden = busy
+
+        if busy {
+            let total = context.totalProgress
+            let current = context.currentProgress
+            let frac: Float = total.totalUnitCount > 0
+                ? Float(total.fractionCompleted)
+                : (current.totalUnitCount > 0 ? Float(current.fractionCompleted) : 0)
+            progressBar.setProgress(frac, animated: false)
+            progressTitle.text = context.currentProcessingFile.isEmpty
+                ? (context.currentHint.isEmpty ? String(localized: "Working…") : context.currentHint)
+                : URL(fileURLWithPath: context.currentProcessingFile).lastPathComponent
+            progressDetail.text = context.currentSpeed > 0 ? RXFormat.rateString(Double(context.currentSpeed)) : ""
+            cancelProgressBtn.isHidden = !(context.currentProgressCancelable && context.continueCurrentProgress)
         }
-        let key = searchKey.lowercased()
-        return context.currentFileList
-            .filter { file in
-                if file.name.lowercased().contains(key) {
-                    return true
-                }
-                return false
-            }
     }
 
-    var body: some View {
-        Group {
-            if context.destroyedSession {
-                EmptyStateView("Connection closed", systemImage: "bolt.horizontal")
+    private func reloadFileTable() {
+        if context.destroyedSession {
+            filteredFiles = []
+            tableView.backgroundView = RXUIEmptyStateView(icon: "bolt.horizontal", title: String(localized: "Connection closed"), message: "")
+        } else if !context.connected && !context.processConnection {
+            filteredFiles = []
+            tableView.backgroundView = RXUIEmptyStateView(
+                icon: "bolt.horizontal",
+                title: String(localized: "Connection closed"),
+                message: context.connectionPhase == .closed ? "" : context.currentHint,
+                primaryTitle: String(localized: "Reconnect")
+            ) { [weak self] in self?.context.processBootstrap() }
+        } else {
+            let all = context.currentFileList
+            if searchKey.isEmpty {
+                filteredFiles = all
             } else {
-                VStack(spacing: RX.Space.s3) {
-                    mainView
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    bottomToolbar
-                        .disabled(context.processConnection)
-                        .disabled(context.isProgressRunning)
-                    hintView
-                }
+                let needle = searchKey.lowercased()
+                filteredFiles = all.filter { $0.name.lowercased().contains(needle) }
             }
-        }
-        .padding(.horizontal, RX.Space.s4)
-        .padding(.bottom, RX.Space.s3)
-        .background(RXBackdrop().ignoresSafeArea())
-        .animation(.interactiveSpring(), value: context.currentFileList)
-        .animation(.interactiveSpring(), value: context.currentHint)
-        .animation(.interactiveSpring(), value: context.currentProcessingFile)
-        .animation(.interactiveSpring(), value: context.processConnection)
-        .navigationTitle(context.machine.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(item: $editing) { file in
-            RemoteFileEditorView(context: context, remotePath: file.path)
-        }
-    }
-
-    var mainView: some View {
-        Group {
-            if context.isProgressRunning || context.processConnection {
-                progressView
-            } else if !context.connected {
-                EmptyStateView(
-                    "Connection closed",
-                    systemImage: "bolt.horizontal",
-                    message: context.connectionPhase == .closed ? "" : context.currentHint,
-                    actionTitle: "Reconnect"
-                ) {
-                    context.processBootstrap()
-                }
-                .rxCard()
+            if all.isEmpty {
+                tableView.backgroundView = RXUIEmptyStateView(icon: "folder", title: String(localized: "Empty folder"), message: "")
+            } else if filteredFiles.isEmpty {
+                tableView.backgroundView = RXUIEmptyStateView(icon: "magnifyingglass", title: String(localized: "No matches"), message: "")
             } else {
-                fileListView
+                tableView.backgroundView = nil
             }
         }
+        tableView.reloadData()
     }
 
-    var hintView: some View {
-        Group {
-            if !context.currentHint.isEmpty {
-                HelpText(context.currentHint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+    private func rebuildBottomToolbar() {
+        for v in toolbarStack.arrangedSubviews {
+            toolbarStack.removeArrangedSubview(v)
+            v.removeFromSuperview()
         }
-    }
+        let busy = context.processConnection || context.isProgressRunning
+        let connected = context.connected
 
-    var progressView: some View {
-        let total = context.totalProgress
-        let current = context.currentProgress
-        let fraction: Double? = total.totalUnitCount > 0
-            ? total.fractionCompleted
-            : (current.totalUnitCount > 0 ? current.fractionCompleted : nil)
-        let name = context.currentProcessingFile.isEmpty
-            ? (context.currentHint.isEmpty ? "Working…" : context.currentHint)
-            : URL(fileURLWithPath: context.currentProcessingFile).lastPathComponent
-        return VStack(alignment: .leading, spacing: RX.Space.s2) {
-            CardHead("Transfer")
-            ProgressRowView(
-                title: name,
-                detail: context.currentSpeed > 0 ? RXFormat.rateString(Double(context.currentSpeed)) : "",
-                fraction: fraction,
-                cancel: context.currentProgressCancelable && context.continueCurrentProgress
-                    ? { context.continueCurrentProgress = false }
-                    : nil
-            )
+        func iconBtn(_ symbol: String, enabled: Bool = true, action: @escaping () -> Void) -> UIButton {
+            var cfg = UIButton.Configuration.tinted()
+            cfg.image = UIImage(systemName: symbol)
+            cfg.baseForegroundColor = .rxInk
+            cfg.baseBackgroundColor = .rxSurface
+            cfg.buttonSize = .small
+            let b = UIButton(configuration: cfg, primaryAction: UIAction { _ in action() })
+            b.isEnabled = enabled
+            return b
         }
-        .rxCard()
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, RX.Space.s3)
-    }
 
-    var fileListView: some View {
-        Group {
-            if context.currentFileList.isEmpty {
-                EmptyStateView("Empty folder", systemImage: "folder")
+        if !connected {
+            toolbarStack.addArrangedSubview(iconBtn("arrow.counterclockwise", enabled: !busy) { [weak self] in
+                self?.context.processBootstrap()
+            })
+        }
+        toolbarStack.addArrangedSubview(iconBtn("xmark", enabled: true) { [weak self] in
+            guard let self else { return }
+            if self.context.connected {
+                self.context.processShutdown()
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: RX.Space.s2) {
-                        CapsLabel("\(fileList.count) item\(fileList.count == 1 ? "" : "s")")
-                            .padding(.leading, RX.Space.s2)
-                        RXDividedStack {
-                            ForEach(fileList) { file in
-                                RemoteFileElement(file: file, context: context) { path in
-                                    editing = EditedFile(path: path)
-                                }
-                            }
-                        }
-                        .rxCard(padding: RX.Space.s2)
-                    }
-                    .padding(.top, RX.Space.s3)
+                FileTransferManager.shared.end(for: self.context.id)
+                if self.presentingViewController != nil {
+                    self.dismiss(animated: true)
+                } else {
+                    self.navigationController?.popViewController(animated: true)
                 }
-                .searchable(text: $searchKey)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    var bottomToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                if !context.connected {
-                    makeFloatingButton("arrow.counterclockwise") {
-                        context.processBootstrap()
-                    }
-                }
-                makeFloatingButton("xmark") {
-                    if context.connected {
-                        context.processShutdown()
-                    } else {
-                        FileTransferManager.shared.end(for: context.id)
-                        dismiss()
-                    }
-                }
-                // stays available while a connection attempt hangs
-                .environment(\.isEnabled, true)
-                Divider().frame(height: 20)
-                makeFloatingButton("doc.viewfinder") {
-                    UIBridge.openFileContainer()
-                }
-                makeFloatingButton("folder.badge.plus") {
-                    UIBridge.askForInputText(
-                        title: "New Folder",
-                        message: "",
-                        placeholder: "Folder Name",
-                        payload: "",
-                        canCancel: true
-                    ) { name in
-                        guard name.isValidAsFilename else {
-                            UIBridge.presentError(with: "Invalid Filename")
-                            return
-                        }
-                        context.createFolder(with: name)
-                    }
-                }
-                .disabled(!context.connected)
-                makeFloatingButton("arrow.up.doc") {
-                    openFilePicker = true
-                }
-                .sheet(isPresented: $openFilePicker, onDismiss: nil) {
-                    FilePickerUIRepresentable(types: [.item], allowMultiple: true) { urls in
-                        debugPrint(urls)
-                        context.upload(urls: urls)
-                    }
-                }
-                .disabled(!context.connected)
-                makeFloatingButton("arrow.clockwise") {
-                    context.loadCurrentFileList()
-                }
-                .disabled(!context.connected)
-                Divider().frame(height: 20)
-                makeFloatingButton("arrow.right") {
-                    UIBridge.askForInputText(
-                        title: "Navigator",
-                        message: "",
-                        placeholder: "Remote Path",
-                        payload: context.currentDir,
-                        canCancel: true
-                    ) { path in
-                        guard !path.isEmpty, path.hasPrefix("/") else {
-                            UIBridge.presentError(with: "Invalid Path")
-                            return
-                        }
-                        context.navigate(path: path)
-                    }
-                }
-                .disabled(!context.connected)
-                pathItems
-                    .disabled(!context.connected)
+        })
+        toolbarStack.addArrangedSubview(iconBtn("doc.viewfinder", enabled: !busy) { UIBridge.openFileContainer() })
+        toolbarStack.addArrangedSubview(iconBtn("folder.badge.plus", enabled: connected && !busy) { [weak self] in
+            UIBridge.askForInputText(title: String(localized: "New Folder"), message: "", placeholder: String(localized: "Folder Name"), payload: "", canCancel: true) { name in
+                guard name.isValidAsFilename else { return UIBridge.presentError(with: "Invalid Filename") }
+                self?.context.createFolder(with: name)
             }
-        }
-        .frame(maxWidth: .infinity)
-    }
+        })
+        toolbarStack.addArrangedSubview(iconBtn("arrow.up.doc", enabled: connected && !busy) { [weak self] in
+            guard let self else { return }
+            UIKitDocumentPicker.present(from: self, types: [.item], allowMultiple: true) { urls in
+                self.context.upload(urls: urls)
+            }
+        })
+        toolbarStack.addArrangedSubview(iconBtn("arrow.clockwise", enabled: connected && !busy) { [weak self] in
+            self?.context.loadCurrentFileList()
+        })
+        toolbarStack.addArrangedSubview(iconBtn("arrow.right", enabled: connected && !busy) { [weak self] in
+            guard let self else { return }
+            UIBridge.askForInputText(title: String(localized: "Navigator"), message: "", placeholder: String(localized: "Remote Path"), payload: self.context.currentDir, canCancel: true) { path in
+                guard !path.isEmpty, path.hasPrefix("/") else { return UIBridge.presentError(with: "Invalid Path") }
+                self.context.navigate(path: path)
+            }
+        })
 
-    var pathItems: some View {
-        HStack(spacing: 4) {
-            ForEach(0 ..< context.currentUrl.pathComponents.count, id: \.self) { idx in
-                Button {
-                    rollToPath(with: idx)
-                } label: {
-                    Text(context.currentUrl.pathComponents[idx])
-                        .font(.system(size: 13, weight: idx == context.currentUrl.pathComponents.count - 1 ? .semibold : .regular))
-                        .foregroundStyle(idx == context.currentUrl.pathComponents.count - 1 ? Color.rxInk : Color.rxInkSecondary)
-                        .frame(height: 28)
-                }
-                .buttonStyle(.plain)
-                if idx != context.currentUrl.pathComponents.count - 1 {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.rxInkTertiary)
-                }
+        // Breadcrumbs
+        let parts = context.currentUrl.pathComponents
+        for (idx, part) in parts.enumerated() {
+            let isLast = idx == parts.count - 1
+            var cfg = UIButton.Configuration.plain()
+            cfg.title = part
+            cfg.baseForegroundColor = isLast ? .rxInk : .rxInkSecondary
+            cfg.buttonSize = .small
+            let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
+                self?.rollToPath(index: idx)
+            })
+            b.isEnabled = connected && !busy
+            toolbarStack.addArrangedSubview(b)
+            if !isLast {
+                let sep = UIImageView(image: UIImage(systemName: "chevron.right"))
+                sep.tintColor = .rxInkTertiary
+                sep.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+                toolbarStack.addArrangedSubview(sep)
             }
         }
     }
 
-    func rollToPath(with index: Int) {
+    private func rollToPath(index: Int) {
         var url = context.currentUrl
         let cnt = index + 1
         while url.pathComponents.count > cnt, !url.pathComponents.isEmpty {
             url.deleteLastPathComponent()
         }
-        debugPrint(url.path)
         context.currentDir = url.path
         context.loadCurrentFileList()
     }
 
-    func makeFloatingButton(_ image: String, block: @escaping () -> Void) -> some View {
-        Button {
-            block()
-        } label: {
-            Image(systemName: image)
-                .font(.system(size: 15))
-                .frame(width: 36, height: 32)
-        }
-        .buttonStyle(.rx(iconOnly: false))
+    func updateSearchResults(for searchController: UISearchController) {
+        searchKey = searchController.searchBar.text ?? ""
+        reloadFileTable()
     }
 
-    struct RemoteFileElement: View {
-        let file: FileTransferContext.RemoteFile
-        @ObservedObject var context: FileTransferContext
-        let edit: (String) -> Void
+    // MARK: - UITableViewDataSource & Delegate
 
-        private var tooLargeToEdit: Bool {
-            (file.fstat.size?.int64Value ?? 0) > FileTransferContext.editableSizeLimit
+    func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { filteredFiles.count }
+
+    func tableView(_: UITableView, titleForHeaderInSection _: Int) -> String? {
+        guard !filteredFiles.isEmpty else { return nil }
+        return "\(filteredFiles.count) item\(filteredFiles.count == 1 ? "" : "s")"
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "file", for: indexPath)
+        let file = filteredFiles[indexPath.row]
+        var cfg = UIListContentConfiguration.subtitleCell()
+        cfg.text = file.name
+        cfg.textProperties.lineBreakMode = .byTruncatingMiddle
+        let size = RXFormat.bytesString(Double(truncating: file.fstat.size ?? 0))
+        cfg.secondaryText = file.fstat.isDirectory ? file.fstat.permissionDescription : "\(size) · \(file.fstat.permissionDescription)"
+        cfg.secondaryTextProperties.font = .rxCode
+        cfg.secondaryTextProperties.color = .rxInkSecondary
+        let icon = file.fstat.isDirectory ? "folder" : (file.fstat.isLink ? "link" : "doc")
+        cfg.image = UIImage(systemName: icon)
+        cfg.imageProperties.tintColor = file.fstat.isDirectory ? .rxAccent : .rxInkSecondary
+        cell.contentConfiguration = cfg
+        cell.accessoryType = file.fstat.isDirectory ? .disclosureIndicator : .none
+        cell.backgroundColor = .rxSurface
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let file = filteredFiles[indexPath.row]
+        let fullPath = context.currentUrl.appendingPathComponent(file.name).path
+        if file.fstat.isDirectory {
+            context.navigate(path: fullPath)
+        } else {
+            presentActionSheet(for: file, sourceView: tableView.cellForRow(at: indexPath))
+        }
+    }
+
+    func tableView(
+        _: UITableView,
+        contextMenuConfigurationForRowAt indexPath: IndexPath,
+        point _: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        let file = filteredFiles[indexPath.row]
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            self?.buildMenu(for: file)
+        }
+    }
+
+    private func buildMenu(for file: FileTransferContext.RemoteFile) -> UIMenu {
+        let fullURL = context.currentUrl.appendingPathComponent(file.name)
+        let tooLarge = (file.fstat.size?.int64Value ?? 0) > FileTransferContext.editableSizeLimit
+        var actions: [UIAction] = []
+
+        if file.fstat.isDirectory {
+            actions.append(UIAction(title: String(localized: "Open"), image: UIImage(systemName: "arrow.right")) { [weak self] _ in
+                self?.context.navigate(path: fullURL.path)
+            })
+        } else {
+            actions.append(UIAction(
+                title: tooLarge ? String(localized: "Too Large to Edit") : String(localized: "Edit"),
+                image: UIImage(systemName: "square.and.pencil"),
+                attributes: tooLarge ? .disabled : []
+            ) { [weak self] _ in
+                guard let self else { return }
+                let editor = RemoteFileEditorViewController(context: self.context, remotePath: fullURL.path)
+                TamioUtil.presentModalSheet(editor, wrapInNav: true, fullScreenOnPhone: true)
+            })
         }
 
-        var body: some View {
-            Menu {
-                if !file.fstat.isDirectory {
-                    Section {
-                        Button {
-                            edit(context.currentUrl.appendingPathComponent(file.name).path)
-                        } label: {
-                            Label(tooLargeToEdit ? "Too Large to Edit" : "Edit", systemImage: "square.and.pencil")
-                        }
-                        .disabled(tooLargeToEdit)
-                    }
-                }
-                if file.fstat.isDirectory {
-                    Section {
-                        Button {
-                            let path = context.currentUrl.appendingPathComponent(file.name).path
-                            context.navigate(path: path)
-                        } label: {
-                            Label("Open", systemImage: "arrow.right")
-                        }
-                    }
-                }
-                Section {
-                    Button {
-                        UIBridge.sendPasteboard(str: file.name)
-                    } label: {
-                        Label("Copy Name", systemImage: "")
-                    }
-                    Button {
-                        let path = context.currentUrl.appendingPathComponent(file.name).path
-                        UIBridge.sendPasteboard(str: path)
-                    } label: {
-                        Label("Copy Path", systemImage: "")
-                    }
-                }
-                Section {
-                    Button {
-                        UIBridge.askForInputText(
-                            title: "Rename",
-                            message: "",
-                            placeholder: "New File Name",
-                            payload: file.name,
-                            canCancel: true
-                        ) { newValue in
-                            guard newValue.isValidAsFilename else {
-                                UIBridge.presentError(with: "Invalid Filename")
-                                return
-                            }
-                            let base = context.currentUrl
-                            context.rename(
-                                from: base.appendingPathComponent(file.name),
-                                to: base.appendingPathComponent(newValue)
-                            )
-                        }
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                }
-                Section {
-                    Button {
-                        let remoteUrl = context.currentUrl.appendingPathComponent(file.name)
-                        let documentDir = FileManager
-                            .default
-                            .urls(for: .documentDirectory, in: .userDomainMask)[0]
-                        let base = documentDir
-                        context.download(from: remoteUrl, toDir: base)
-                    } label: {
-                        Label("Download", systemImage: "arrow.down")
-                    }
-                }
-                Section {
-                    Button {
-                        let item = context.currentUrl.appendingPathComponent(file.name)
-                        UIBridge.requiresConfirmation(
-                            message: "Are you sure you want to delete \(item.path)?"
-                        ) { y in
-                            if y { context.delete(item: item) }
-                        }
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                            .foregroundColor(.red)
-                    }
-                }
-            } label: {
-                content
+        actions.append(UIAction(title: String(localized: "Copy Name"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIBridge.sendPasteboard(str: file.name)
+        })
+        actions.append(UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIBridge.sendPasteboard(str: fullURL.path)
+        })
+        actions.append(UIAction(title: String(localized: "Rename"), image: UIImage(systemName: "pencil")) { [weak self] _ in
+            UIBridge.askForInputText(title: String(localized: "Rename"), message: "", placeholder: String(localized: "New File Name"), payload: file.name, canCancel: true) { newName in
+                guard newName.isValidAsFilename, let self else { return UIBridge.presentError(with: "Invalid Filename") }
+                let base = self.context.currentUrl
+                self.context.rename(from: base.appendingPathComponent(file.name), to: base.appendingPathComponent(newName))
             }
-        }
-
-        var content: some View {
-            HStack(spacing: RX.Space.s3) {
-                Image(systemName: sfAvatar)
-                    .foregroundStyle(file.fstat.isDirectory ? Color.rxAccent : Color.rxInkSecondary)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(file.name)
-                        .foregroundStyle(.rxInk)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(file.fstat.isDirectory ? file.fstat.permissionDescription : "\(size) · \(file.fstat.permissionDescription)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.rxInkSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.rxInkTertiary)
+        })
+        actions.append(UIAction(title: String(localized: "Download"), image: UIImage(systemName: "arrow.down")) { [weak self] _ in
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            self?.context.download(from: fullURL, toDir: docs)
+        })
+        actions.append(UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+            UIBridge.requiresConfirmation(message: String(localized: "Are you sure you want to delete \(fullURL.path)?")) { ok in
+                if ok { self?.context.delete(item: fullURL) }
             }
-            .padding(.horizontal, RX.Space.s2)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
+        })
+        return UIMenu(children: actions)
+    }
 
-        var sfAvatar: String {
-            if file.fstat.isDirectory {
-                return "folder"
-            }
-            if file.fstat.isLink {
-                return "link"
-            }
-            return "doc"
+    private func presentActionSheet(for file: FileTransferContext.RemoteFile, sourceView: UIView?) {
+        let fullURL = context.currentUrl.appendingPathComponent(file.name)
+        let tooLarge = (file.fstat.size?.int64Value ?? 0) > FileTransferContext.editableSizeLimit
+        let sheet = UIAlertController(title: file.name, message: nil, preferredStyle: .actionSheet)
+        if !tooLarge {
+            sheet.addAction(UIAlertAction(title: String(localized: "Edit"), style: .default) { [weak self] _ in
+                guard let self else { return }
+                let editor = RemoteFileEditorViewController(context: self.context, remotePath: fullURL.path)
+                TamioUtil.presentModalSheet(editor, wrapInNav: true, fullScreenOnPhone: true)
+            })
         }
-
-        var size: String {
-            RXFormat.bytesString(Double(truncating: file.fstat.size ?? 0))
-        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Download"), style: .default) { [weak self] _ in
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            self?.context.download(from: fullURL, toDir: docs)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Rename"), style: .default) { [weak self] _ in
+            UIBridge.askForInputText(title: String(localized: "Rename"), message: "", placeholder: String(localized: "New File Name"), payload: file.name, canCancel: true) { newName in
+                guard newName.isValidAsFilename, let self else { return UIBridge.presentError(with: "Invalid Filename") }
+                let base = self.context.currentUrl
+                self.context.rename(from: base.appendingPathComponent(file.name), to: base.appendingPathComponent(newName))
+            }
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Copy Path"), style: .default) { _ in
+            UIBridge.sendPasteboard(str: fullURL.path)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+            UIBridge.requiresConfirmation(message: String(localized: "Are you sure you want to delete \(fullURL.path)?")) { ok in
+                if ok { self?.context.delete(item: fullURL) }
+            }
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        sheet.popoverPresentationController?.sourceView = sourceView ?? view
+        present(sheet, animated: true)
     }
 }
 
-extension FileTransferContext {
-    struct DefaultPresent: View {
-        let context: FileTransferContext
-
-        var body: some View {
-            DefaultModalPresenter {
-                FileTransferView(context: context)
-            }
-        }
-    }
-}
-
-/// Bridges TamioModule's shared file-transfer core to UIKit UI.
 final class IOSFileTransferUIHandler: FileTransferUIHandler {
-    // The contract calls these on the main thread; the class itself is
-    // not MainActor because it witnesses a nonisolated protocol.
     func presentError(_ message: String) {
         MainActor.assumeIsolated { UIBridge.presentError(with: message) }
     }
@@ -434,15 +460,8 @@ final class IOSFileTransferUIHandler: FileTransferUIHandler {
     }
 
     @MainActor private func present(_ context: FileTransferContext) {
-        let host = UIHostingController(
-            rootView: FileTransferContext.DefaultPresent(context: context)
-        )
-        host.modalTransitionStyle = .coverVertical
-        host.modalPresentationStyle = .formSheet
-        host.preferredContentSize = preferredPopOverSize
-        UIWindow.shutUpKeyWindow?
-            .topMostViewController?
-            .present(next: host)
+        let vc = FileTransferViewController(context: context)
+        TamioUtil.presentModalSheet(vc, wrapInNav: true, addsDoneButton: true)
     }
 
     func downloadCompleted() {

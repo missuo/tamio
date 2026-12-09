@@ -1,58 +1,54 @@
 //
 //  Generic.swift
-//  Tamio
+//  Tamio (macOS)
 //
-//  Created by Lakr Aream on 2022/2/11.
+//  Pure AppKit sheet presentation and server/identity picker panels.
 //
 
 import AppKit
 import Foundation
 import TamioModule
-import SwiftUI
 
-/// Presents SwiftUI content as a sheet on the main window from code that
-/// has no view to hang a `.sheet` on (router actions, menu bar).
 enum SheetPresenter {
     @MainActor
-    static func present<Content: View>(
+    static func presentController(
         size: CGSize? = nil,
-        @ViewBuilder content: @escaping (_ dismiss: @escaping () -> Void) -> Content
+        make: @escaping (_ dismiss: @escaping () -> Void) -> NSViewController
     ) {
         guard let parent = Mac.mainWindow else { return }
+        var targetParent = parent
+        while let attached = targetParent.attachedSheet { targetParent = attached }
+
         weak var sheet: NSWindow?
         let dismiss = {
-            if let sheet { parent.endSheet(sheet) }
+            if let sheet { targetParent.endSheet(sheet) }
             sheet = nil
         }
-        let root = content(dismiss)
-            .environmentObject(TamioStore.shared)
-            .frame(width: size?.width, height: size?.height)
-        let hosting = NSHostingController(rootView: root)
-        // The sheet is as large as its content, as a SwiftUI sheet is.
-        hosting.sizingOptions = [.preferredContentSize]
-        let window = NSWindow(contentViewController: hosting)
+        let vc = make(dismiss)
+        if let size { vc.preferredContentSize = size }
+        let window = NSWindow(contentViewController: vc)
         window.styleMask = [.titled, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
+        if let size { window.setContentSize(size) }
         sheet = window
-        parent.beginSheet(window) { _ in }
+        targetParent.beginSheet(window) { _ in }
     }
 }
 
 enum ServerPickerPanel {
-    /// The multi-select server picker used by Open Terminals, Run snippet and Port Forward.
     @MainActor
     static func present(
-        title: LocalizedStringKey,
-        lead: LocalizedStringKey? = nil,
-        confirmTitle: LocalizedStringKey,
+        title: String,
+        lead: String? = nil,
+        confirmTitle: String,
         allowsMany: Bool,
         preselected: Set<RDMachine.ID> = [],
         onComplete: @escaping ([RDMachine.ID]) -> Void
     ) {
-        SheetPresenter.present { dismiss in
-            ServerPickerSheet(
+        SheetPresenter.presentController(size: CGSize(width: 520, height: 470)) { dismiss in
+            ServerPickerViewController(
                 title: title,
                 lead: lead,
                 confirmTitle: confirmTitle,
@@ -70,8 +66,8 @@ enum ServerPickerPanel {
 enum IdentityPickerPanel {
     @MainActor
     static func present(onComplete: @escaping (RDIdentity.ID?) -> Void) {
-        SheetPresenter.present { dismiss in
-            IdentityPickerSheet { selection in
+        SheetPresenter.presentController(size: CGSize(width: 460, height: 390)) { dismiss in
+            IdentityPickerViewController { selection in
                 dismiss()
                 onComplete(selection)
             }

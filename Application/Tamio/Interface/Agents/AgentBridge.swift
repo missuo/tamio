@@ -8,9 +8,10 @@
 //  Starts the server when Settings › MCP has it on, which is the default.
 //
 
+import Combine
+import Foundation
 import MachineStatus
 import MachineStatusView
-import SwiftUI
 import TamioModule
 
 @MainActor

@@ -2,215 +2,246 @@
 //  RemoteFileEditorView.swift
 //  TamioMobile
 //
-//  Edits a text file on the server: reads it over SFTP, edits it in the
-//  Runestone editor, and writes it back with Save (⌘S). Closing with unsaved
-//  changes asks first.
+//  Pure UIKit Runestone remote file editor (zero SwiftUI).
 //
 
+import TamioDesign
 import TamioEditor
 import TamioModule
-import SwiftUI
+import UIKit
 
-struct RemoteFileEditorView: View {
-    @ObservedObject var context: FileTransferContext
-    let remotePath: String
+@MainActor
+final class RemoteFileEditorViewController: UIViewController {
+    private let context: FileTransferContext
+    private let remotePath: String
 
-    @Environment(\.dismiss) private var dismiss
+    private let editor = NativeCodeEditorView(language: .plain, wrapsLines: false)
+    private let loadingIndicator = UIActivityIndicatorView(style: .large)
+    private var errorView: UIView?
 
-    private enum Phase: Equatable {
-        case loading
-        case editing
-        case failed(String)
+    private let statusBar = UIView()
+    private let languageBtn = UIButton(type: .system)
+    private let caretLabel = UILabel.rxLabel("Ln 1, Col 1", font: .rxHelp, color: .rxInkSecondary)
+    private let editedLabel = UILabel.rxLabel(String(localized: "Edited"), font: .rxHelp, color: .rxWarning)
+
+    private var text = ""
+    private var savedText = ""
+    private var isEditingLoaded = false
+    private var saving = false
+
+    private var saveItem: UIBarButtonItem!
+    private var wrapItem: UIBarButtonItem!
+
+    private var fileName: String { (remotePath as NSString).lastPathComponent }
+    private var isEdited: Bool { isEditingLoaded && text != savedText }
+
+    init(context: FileTransferContext, remotePath: String) {
+        self.context = context
+        self.remotePath = remotePath
+        super.init(nibName: nil, bundle: nil)
+        title = fileName
     }
 
-    @State private var phase = Phase.loading
-    @State private var text = ""
-    @State private var savedText = ""
-    @State private var language = EditorLanguage.plain
-    @State private var caret = EditorCaret(line: 1, column: 1)
-    @State private var wrapsLines = false
-    @State private var saving = false
-    @State private var saveError: String?
-    @State private var confirmClose = false
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 
-    private var name: String { (remotePath as NSString).lastPathComponent }
-    private var isEdited: Bool { phase == .editing && text != savedText }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        navigationItem.largeTitleDisplayMode = .never
 
-    var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar }
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: String(localized: "Close"), style: .plain, target: self, action: #selector(closeTapped))
+        saveItem = UIBarButtonItem(title: String(localized: "Save"), style: .done, target: self, action: #selector(saveTapped))
+        saveItem.isEnabled = false
+        wrapItem = UIBarButtonItem(image: UIImage(systemName: "text.word.spacing"), style: .plain, target: self, action: #selector(toggleWrap))
+        wrapItem.isEnabled = false
+        navigationItem.rightBarButtonItems = [saveItem, wrapItem]
+
+        editor.isHidden = true
+        editor.translatesAutoresizingMaskIntoConstraints = false
+        editor.onTextChange = { [weak self] newText in
+            self?.text = newText
+            self?.refreshDirtyState()
         }
-        .interactiveDismissDisabled(isEdited)
-        .confirmationDialog("Save changes to \(name)?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Save") { Task { if await save() { dismiss() } } }
-            Button("Don't Save", role: .destructive) { dismiss() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your changes are lost if you don't save them.")
+        editor.onCaretChange = { [weak self] caret in
+            self?.caretLabel.text = "Ln \(caret.line), Col \(caret.column)"
         }
-        .alert("Couldn't Save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(saveError ?? "")
-        }
-        .task { await load() }
+
+        loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
+        loadingIndicator.startAnimating()
+
+        statusBar.backgroundColor = .rxSurface
+        statusBar.translatesAutoresizingMaskIntoConstraints = false
+        var langCfg = UIButton.Configuration.plain()
+        langCfg.title = EditorLanguage.plain.title
+        langCfg.baseForegroundColor = .rxInkSecondary
+        langCfg.buttonSize = .mini
+        languageBtn.configuration = langCfg
+        languageBtn.showsMenuAsPrimaryAction = true
+        rebuildLanguageMenu()
+
+        editedLabel.isHidden = true
+        let barRow = UIStackView(arrangedSubviews: [languageBtn, caretLabel, UIView(), editedLabel])
+        barRow.axis = .horizontal
+        barRow.alignment = .center
+        barRow.spacing = 12
+        statusBar.addSubview(barRow)
+        barRow.rxPinEdges(to: statusBar, insets: UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 16))
+        let topLine = RXUIHairlineView()
+        statusBar.addSubview(topLine)
+        NSLayoutConstraint.activate([
+            topLine.topAnchor.constraint(equalTo: statusBar.topAnchor),
+            topLine.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor),
+            topLine.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor),
+        ])
+
+        view.addSubview(editor)
+        view.addSubview(statusBar)
+        view.addSubview(loadingIndicator)
+
+        NSLayoutConstraint.activate([
+            editor.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            editor.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            editor.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            editor.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+
+            statusBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            statusBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            statusBar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            statusBar.heightAnchor.constraint(equalToConstant: 32),
+
+            loadingIndicator.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            loadingIndicator.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+
+        Task { [weak self] in await self?.loadFile() }
     }
 
-    @ViewBuilder private var content: some View {
-        switch phase {
-        case .loading:
-            ProgressView("Opening \(name)…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case let .failed(message):
-            EmptyStateView(
-                "Can't open \(name)",
-                systemImage: "doc.badge.ellipsis",
-                message: message,
-                actionTitle: "Try Again"
-            ) {
-                Task { await load() }
+    private func rebuildLanguageMenu() {
+        languageBtn.configuration?.title = editor.language.title
+        languageBtn.menu = UIMenu(children: EditorLanguage.allCases.map { lang in
+            UIAction(title: lang.title, state: lang == editor.language ? .on : .off) { [weak self] _ in
+                self?.editor.setLanguage(lang)
+                self?.rebuildLanguageMenu()
             }
-            .padding(RX.Space.s4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .editing:
-            CodeEditor(text: $text, language: language, wrapsLines: wrapsLines) { caret = $0 }
-                .ignoresSafeArea(.container, edges: .bottom)
-                .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
-        }
+        })
     }
 
-    /// Language, caret position and whether there are unsaved changes.
-    private var statusBar: some View {
-        HStack(spacing: RX.Space.s3) {
-            Menu {
-                Picker("Syntax", selection: $language) {
-                    ForEach(EditorLanguage.allCases) { Text($0.title).tag($0) }
-                }
-            } label: {
-                Text(language.title)
-            }
-            .help("Syntax highlighting")
-            Text("Ln \(caret.line), Col \(caret.column)")
-                .monospacedDigit()
-            Spacer()
-            if isEdited {
-                Text("Edited")
-                    .foregroundStyle(.rxWarning)
-            }
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.rxInkSecondary)
-        .padding(.horizontal, RX.Space.s4)
-        .frame(height: 30)
-        .background(.bar)
+    private func refreshDirtyState() {
+        editedLabel.isHidden = !isEdited
+        saveItem.isEnabled = isEdited && !saving
+        isModalInPresentation = isEdited
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button("Close") {
-                if isEdited { confirmClose = true } else { dismiss() }
-            }
-            .keyboardShortcut("w", modifiers: .command)
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Toggle(isOn: $wrapsLines) {
-                Label("Wrap Lines", systemImage: "text.word.spacing")
-            }
-            .help("Wrap long lines")
-            .disabled(phase != .editing)
-            if saving {
-                ProgressView()
-            } else {
-                Button("Save") { Task { await save() } }
-                    .keyboardShortcut("s", modifiers: .command)
-                    .disabled(!isEdited)
-            }
-        }
-    }
-
-    private func load() async {
-        phase = .loading
-        // The transfer context serialises its own SFTP calls; the view only
-        // hands it the path, so the hop off the main actor is safe.
-        nonisolated(unsafe) let context = context
+    private func loadFile() async {
+        errorView?.removeFromSuperview()
+        errorView = nil
+        editor.isHidden = true
+        loadingIndicator.startAnimating()
+        nonisolated(unsafe) let ctx = context
         do {
-            let loaded = try await context.readText(at: remotePath)
+            let loaded = try await ctx.readText(at: remotePath)
             text = loaded
             savedText = loaded
-            let firstLine = loaded.prefix { $0 != "\n" }
-            language = EditorLanguage.detect(fileName: name, firstLine: String(firstLine))
-            phase = .editing
+            let firstLine = String(loaded.prefix { $0 != "\n" })
+            let detected = EditorLanguage.detect(fileName: fileName, firstLine: firstLine)
+            editor.load(text: loaded, language: detected)
+            isEditingLoaded = true
+            loadingIndicator.stopAnimating()
+            editor.isHidden = false
+            wrapItem.isEnabled = true
+            rebuildLanguageMenu()
+            refreshDirtyState()
         } catch {
-            phase = .failed(error.localizedDescription)
+            loadingIndicator.stopAnimating()
+            let empty = RXUIEmptyStateView(
+                icon: "doc.badge.ellipsis",
+                title: String(localized: "Can't open \(fileName)"),
+                message: error.localizedDescription,
+                primaryTitle: String(localized: "Try Again")
+            ) { [weak self] in
+                Task { await self?.loadFile() }
+            }
+            view.addSubview(empty)
+            empty.rxPinSafeEdges(to: view)
+            errorView = empty
         }
+    }
+
+    @objc private func toggleWrap() {
+        editor.wrapsLines.toggle()
+        wrapItem.tintColor = editor.wrapsLines ? .rxAccent : nil
+    }
+
+    @objc private func saveTapped() {
+        Task { [weak self] in _ = await self?.saveFile() }
     }
 
     @discardableResult
-    private func save() async -> Bool {
+    private func saveFile() async -> Bool {
         let snapshot = text
         saving = true
-        defer { saving = false }
-        nonisolated(unsafe) let context = context
+        refreshDirtyState()
+        defer {
+            saving = false
+            refreshDirtyState()
+        }
+        nonisolated(unsafe) let ctx = context
         do {
-            try await context.writeText(snapshot, to: remotePath)
+            try await ctx.writeText(snapshot, to: remotePath)
             savedText = snapshot
-            context.loadCurrentFileList()
+            ctx.loadCurrentFileList()
             return true
         } catch {
-            saveError = error.localizedDescription
+            let alert = UIAlertController(title: String(localized: "Couldn't Save"), message: error.localizedDescription, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            present(alert, animated: true)
             return false
         }
+    }
+
+    @objc private func closeTapped() {
+        guard isEdited else {
+            dismiss(animated: true)
+            return
+        }
+        let sheet = UIAlertController(
+            title: String(localized: "Save changes to \(fileName)?"),
+            message: String(localized: "Your changes are lost if you don't save them."),
+            preferredStyle: .actionSheet
+        )
+        sheet.addAction(UIAlertAction(title: String(localized: "Save"), style: .default) { [weak self] _ in
+            Task { if await self?.saveFile() == true { self?.dismiss(animated: true) } }
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Don't Save"), style: .destructive) { [weak self] _ in
+            self?.dismiss(animated: true)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        sheet.popoverPresentationController?.barButtonItem = navigationItem.leftBarButtonItem
+        present(sheet, animated: true)
     }
 }
 
 #if DEBUG
-    /// The editor on a sample file, with no server: launch a debug build with
-    /// TAMIO_PREVIEW_EDITOR=1 to check highlighting and layout.
-    struct EditorPreviewScreen: View {
-        @State private var text = """
-        #!/usr/bin/env bash
-        # Rotate logs and restart the service.
-        set -euo pipefail
+    @MainActor
+    final class EditorPreviewViewController: UIViewController {
+        private let editor = NativeCodeEditorView(language: .bash, wrapsLines: false)
 
-        LOG_DIR="/var/log/web"
-        KEEP=7
-
-        rotate() {
-            local file="$1"
-            if [[ -s "$file" ]]; then
-                mv "$file" "$file.$(date +%Y%m%d)"
-            fi
-        }
-
-        for log in "$LOG_DIR"/*.log; do
-            rotate "$log"
-        done
-        find "$LOG_DIR" -name '*.log.*' -mtime +"$KEEP" -delete
-        systemctl restart web.service   # pick up new log handles
-        """
-        @State private var caret = EditorCaret(line: 1, column: 1)
-
-        var body: some View {
-            NavigationStack {
-                CodeEditor(text: $text, language: .bash) { caret = $0 }
-                    .navigationTitle("rotate-logs.sh")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        HStack {
-                            Text("Shell")
-                            Text("Ln \(caret.line), Col \(caret.column)").monospacedDigit()
-                            Spacer()
-                        }
-                        .font(.system(size: 12))
-                        .foregroundStyle(.rxInkSecondary)
-                        .padding(.horizontal, RX.Space.s4)
-                        .frame(height: 30)
-                        .background(.bar)
-                    }
-            }
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            title = "rotate-logs.sh"
+            view.backgroundColor = .rxWindow
+            view.addSubview(editor)
+            editor.rxPinSafeEdges(to: view)
+            editor.load(text: """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            LOG_DIR="/var/log/web"
+            for log in "$LOG_DIR"/*.log; do
+                mv "$log" "$log.$(date +%Y%m%d)"
+            done
+            systemctl restart web.service
+            """, language: .bash)
         }
     }
 #endif

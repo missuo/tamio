@@ -6,10 +6,10 @@
 //
 
 import Combine
+import Foundation
 import MachineStatusView
 import TamioModule
 import TamioTerminal
-import SwiftUI
 
 enum Route: Hashable {
     case home
@@ -60,7 +60,7 @@ final class AppRouter: ObservableObject {
     /// to fill the window, or back to show the sidebar where it stands.
     func toggleSidebar() {
         SidebarSlide.shared.begin()
-        withAnimation(SidebarSlide.animation) { sidebarOpen.toggle() }
+        sidebarOpen.toggle()
     }
     /// The server editor panel at the trailing edge of the window: a new
     /// server, or one being edited. Nil when the panel is closed.

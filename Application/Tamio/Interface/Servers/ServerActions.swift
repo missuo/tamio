@@ -2,13 +2,12 @@
 //  ServerActions.swift
 //  Tamio (macOS)
 //
-//  The server context menu (Servers table, Home tiles) and the actions behind it.
+//  Server CRUD actions and Mac ServerActionHandlers (pure AppKit / Foundation).
 //
 
+import Foundation
 import MachineStatusView
-import TamioDesign
 import TamioModule
-import SwiftUI
 
 enum ServerActions {
     @MainActor
@@ -28,7 +27,6 @@ enum ServerActions {
             var copy = original
             copy.id = UUID()
             copy.name = original.name + " copy"
-            // A private identity belongs to one server: the copy gets its own.
             if let raw = original.associatedIdentity, let id = UUID(uuidString: raw),
                store.identityGroup[id].isPrivate
             {
@@ -70,7 +68,6 @@ enum ServerActions {
         }
     }
 
-    /// For a server whose keys were replaced: its next host key is saved.
     static func forgetHostKey(_ machine: RDMachine.ID) {
         let read = TamioStore.shared.machineGroup[machine]
         guard read.isNotPlaceholder() else { return }
@@ -95,7 +92,6 @@ enum ServerActions {
 }
 
 extension ServerTool {
-    /// Shows this tool for the server, reusing a session that is already open.
     @MainActor
     func show(_ machine: RDMachine.ID) {
         let router = AppRouter.shared
@@ -113,8 +109,6 @@ extension ServerTool {
 }
 
 extension ServerActionHandlers {
-    /// What the shared server views do on the Mac: routes, dialogs, the
-    /// pasteboard.
     @MainActor static var mac: ServerActionHandlers {
         ServerActionHandlers(
             openTerminal: { ServerTool.terminal.show($0) },
@@ -128,118 +122,5 @@ extension ServerActionHandlers {
                 Dialogs.requiresConfirmation(message: message, informative: informative, confirmTitle: confirmTitle, destructive: destructive, confirmation: completion)
             }
         )
-    }
-}
-
-/// Terminal, Files, Monitor, Show in Menu Bar, Edit, Duplicate, Copy Address,
-/// Copy SSH Command, Forget Host Key, Delete.
-struct ServerContextMenu: View {
-    let machine: RDMachine.ID
-    /// False where the tools already sit beside the menu (a tile's ⋯ button).
-    var includesTools = true
-
-    var body: some View {
-        let router = AppRouter.shared
-        Group {
-            if includesTools {
-                Button {
-                    ServerTool.terminal.show(machine)
-                } label: {
-                    Label("Open Terminal", rx: ServerTool.terminal.systemImage)
-                }
-                Button {
-                    ServerTool.files.show(machine)
-                } label: {
-                    Label("Open Files", rx: ServerTool.files.systemImage)
-                }
-                Button {
-                    ServerTool.monitor.show(machine)
-                } label: {
-                    Label("Open Monitor", rx: ServerTool.monitor.systemImage)
-                }
-            }
-            Button {
-                router.openTerminal(machine: machine)
-            } label: {
-                Label("New Terminal", rx: "plus.rectangle")
-            }
-            Button {
-                router.showInMenuBar(machine: machine)
-            } label: {
-                Label("Show in Menu Bar", rx: "menubar.rectangle")
-            }
-            Divider()
-            Button {
-                ServerActions.edit(machine)
-            } label: {
-                Label("Edit…", rx: "pencil")
-            }
-            Button {
-                ServerActions.duplicate(machine)
-            } label: {
-                Label("Duplicate", rx: "plus.square.on.square")
-            }
-            Button {
-                ServerActions.copyAddress(machine)
-            } label: {
-                Label("Copy Address", rx: "doc.on.doc")
-            }
-            Button {
-                ServerActions.copyCommand(machine)
-            } label: {
-                Label("Copy SSH Command", rx: "chevron.left.forwardslash.chevron.right")
-            }
-            Button {
-                ServerActions.forgetHostKey(machine)
-            } label: {
-                Label("Forget Host Key…", rx: "key.slash")
-            }
-            Divider()
-            Button(role: .destructive) {
-                ServerActions.delete([machine])
-            } label: {
-                Label("Delete…", rx: "trash")
-            }
-        }
-    }
-}
-
-/// Terminal · Files · Monitor for one server, centred in a session page's toolbar,
-/// so moving between the three views of a server is one click from any of them.
-struct ServerToolSwitcher: View {
-    let machine: RDMachine.ID
-    let current: ServerTool
-
-    var body: some View {
-        RXTabs(ServerTool.allCases.map { .init($0, Text($0.title), help: Text($0.help)) }, selection: current) { tool in
-            tool.show(machine)
-        }
-        .help(String(localized: "Switch between this server's terminal, files and monitor"))
-    }
-}
-
-/// The server and tool a session page shows, for the switcher in its toolbar.
-struct ServerToolSwitch: Equatable {
-    let machine: RDMachine.ID
-    let current: ServerTool
-}
-
-private struct ServerToolSwitchKey: EnvironmentKey {
-    static let defaultValue: ServerToolSwitch? = nil
-}
-
-extension EnvironmentValues {
-    var serverToolSwitch: ServerToolSwitch? {
-        get { self[ServerToolSwitchKey.self] }
-        set { self[ServerToolSwitchKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Places the `ServerToolSwitcher` in the centre of the window toolbar. The
-    /// page's toolbar (`pageToolbar`) lays it out with the rest, so this goes
-    /// outside it.
-    func serverToolSwitcher(machine: RDMachine.ID?, current: ServerTool) -> some View {
-        environment(\.serverToolSwitch, machine.map { ServerToolSwitch(machine: $0, current: current) })
     }
 }

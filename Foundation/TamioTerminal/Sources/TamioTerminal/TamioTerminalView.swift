@@ -39,6 +39,20 @@ public struct TamioTerminalView {
     /// lands in a session you can't see); shown again, it takes focus back.
     @MainActor public func setActive(_ active: Bool) { session.setActive(active) }
 
+    #if os(macOS)
+        /// Native AppKit container hosting Ghostty's `AppTerminalView` directly
+        /// along with the native remote-clipboard notice overlay (zero SwiftUI).
+        @MainActor public func makeNativeContainerView() -> NSView {
+            session.nativeContainerView()
+        }
+    #else
+        /// Native UIKit container hosting Ghostty's `UITerminalView` directly
+        /// along with the native remote-clipboard notice overlay (zero SwiftUI).
+        @MainActor public func makeNativeUIKitContainerView() -> UIView {
+            session.nativeUIKitContainerView()
+        }
+    #endif
+
     @discardableResult
     nonisolated public func setupBufferChain(callback: ((String) -> Void)?) -> Self {
         session.callbacks.setInput(callback)
@@ -123,6 +137,55 @@ final class TamioTerminalSession: @unchecked Sendable {
         self.presentation = presentation
         return presentation.view
     }
+
+    #if os(macOS)
+        @MainActor func nativeContainerView() -> NSView {
+            let container = NSView(frame: .zero)
+            let surface = platformView()
+            surface.removeFromSuperview()
+            surface.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(surface)
+            let noticeBar = RemoteClipboardNoticeBarNSView(notice: clipboardNotice)
+            noticeBar.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(noticeBar)
+            NSLayoutConstraint.activate([
+                surface.topAnchor.constraint(equalTo: container.topAnchor),
+                surface.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                surface.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                surface.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                noticeBar.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+                noticeBar.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                noticeBar.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+                noticeBar.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 8),
+                noticeBar.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -8),
+            ])
+            return container
+        }
+    #else
+        @MainActor func nativeUIKitContainerView() -> UIView {
+            let container = UIView(frame: .zero)
+            container.backgroundColor = .clear
+            let surface = platformView()
+            surface.removeFromSuperview()
+            surface.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(surface)
+            let noticeBar = RemoteClipboardNoticeBarUIView(notice: clipboardNotice)
+            noticeBar.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(noticeBar)
+            NSLayoutConstraint.activate([
+                surface.topAnchor.constraint(equalTo: container.topAnchor),
+                surface.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                surface.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                surface.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                noticeBar.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor, constant: 8),
+                noticeBar.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                noticeBar.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+                noticeBar.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 12),
+                noticeBar.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -12),
+            ])
+            return container
+        }
+    #endif
 
     @MainActor func applyFontSize(preferConfigured: Bool) { presentation?.applyFontSize(preferConfigured: preferConfigured) }
 

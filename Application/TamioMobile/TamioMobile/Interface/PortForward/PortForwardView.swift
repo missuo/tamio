@@ -2,91 +2,164 @@
 //  PortForwardView.swift
 //  TamioMobile
 //
-//  Forwards: orientation, bind, through server, target, status and an
-//  on/off switch, as on the Mac.
+//  Pure UIKit Port Forwards list with live UISwitch toggles.
 //
 
-import MachineStatusView
-import SwiftUI
+import Combine
+import TamioDesign
 import TamioModule
+import UIKit
 
-struct PortForwardView: View {
-    @EnvironmentObject var store: TamioStore
-    @ObservedObject var backend = PortForwardBackend.shared
+@MainActor
+final class PortForwardViewController: UITableViewController, UISearchResultsUpdating {
+    private var forwards: [RDPortForward] = []
+    private var searchText = ""
+    private var cancellables = Set<AnyCancellable>()
+    private var stopAllBtn: UIBarButtonItem!
 
-    @State private var searchText = ""
-    @State private var selection: RDPortForward.ID?
-    @State private var editor: EditorTarget?
-
-    struct EditorTarget: Identifiable {
-        let id = UUID()
-        let forward: RDPortForward.ID?
+    init() {
+        super.init(style: .insetGrouped)
+        title = String(localized: "Port Forward")
     }
 
-    var filtered: [RDPortForward] {
-        let all = store.portForwardGroup.forwards
-        guard !searchText.isEmpty else { return all }
-        let key = searchText.lowercased()
-        return all.filter {
-            $0.targetHost.lowercased().contains(key)
-                || String($0.targetPort).contains(key)
-                || String($0.bindPort).contains(key)
-                || ($0.getMachineName() ?? "").lowercased().contains(key)
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .rxWindow
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "pf")
+
+        let addBtn = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(newForwardTapped))
+        stopAllBtn = UIBarButtonItem(image: UIImage(systemName: "stop.circle"), style: .plain, target: self, action: #selector(stopAllTapped))
+        navigationItem.rightBarButtonItems = [addBtn, stopAllBtn]
+
+        let search = UISearchController(searchResultsController: nil)
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchResultsUpdater = self
+        search.searchBar.placeholder = String(localized: "Search forwards")
+        navigationItem.searchController = search
+
+        TamioStore.shared.objectWillChange
+            .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.reloadData() }
+            .store(in: &cancellables)
+
+        PortForwardBackend.shared.objectWillChange
+            .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.reloadData() }
+            .store(in: &cancellables)
+
+        reloadData()
+    }
+
+    private func reloadData() {
+        let all = TamioStore.shared.portForwardGroup.forwards
+        if searchText.isEmpty {
+            forwards = all
+        } else {
+            let key = searchText.lowercased()
+            forwards = all.filter {
+                $0.targetHost.lowercased().contains(key)
+                    || String($0.targetPort).contains(key)
+                    || String($0.bindPort).contains(key)
+                    || ($0.getMachineName() ?? "").lowercased().contains(key)
+            }
+        }
+        stopAllBtn.isEnabled = !PortForwardBackend.shared.container.isEmpty
+
+        if all.isEmpty {
+            tableView.backgroundView = RXUIEmptyStateView(
+                icon: "arrow.right",
+                title: String(localized: "No port forwards"),
+                message: "",
+                primaryTitle: String(localized: "New Port Forward")
+            ) { [weak self] in self?.newForwardTapped() }
+        } else if forwards.isEmpty {
+            tableView.backgroundView = RXUIEmptyStateView(icon: "magnifyingglass", title: String(localized: "No matches"), message: "")
+        } else {
+            tableView.backgroundView = nil
+        }
+        tableView.reloadData()
+    }
+
+    @objc private func newForwardTapped() {
+        TamioUtil.presentModalSheet(EditPortForwardViewController(), wrapInNav: true)
+    }
+
+    @objc private func stopAllTapped() {
+        for ctx in PortForwardBackend.shared.container {
+            PortForwardBackend.shared.endSession(withPortForwardID: ctx.info.id)
         }
     }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: RX.Space.s3) {
-                if store.portForwardGroup.forwards.isEmpty {
-                    EmptyStateView(
-                        "No port forwards",
-                        systemImage: "arrow.right",
-                        actionTitle: "New Port Forward"
-                    ) {
-                        editor = EditorTarget(forward: nil)
-                    }
-                    .rxCard()
-                } else if filtered.isEmpty {
-                    EmptyStateView("No matches", systemImage: "magnifyingglass")
-                        .rxCard()
-                } else {
-                    PortForwardTable(forwards: filtered, selection: $selection, edit: { editor = EditorTarget(forward: $0) }) { forward in
-                        let running = backend.sessionExists(withPortForwardID: forward.id)
-                        Button("Edit…") { editor = EditorTarget(forward: forward.id) }.disabled(running)
-                        Button("Duplicate") { PortForwardActions.duplicate(forward.id) }
-                        Button("Copy SSH Command") { UIBridge.sendPasteboard(str: forward.getCommand() ?? "") }
-                            .disabled(forward.getCommand() == nil)
-                        Divider()
-                        Button("Delete…", role: .destructive) { PortForwardActions.delete(forward.id) }
-                    }
-                }
+    func updateSearchResults(for searchController: UISearchController) {
+        searchText = searchController.searchBar.text ?? ""
+        reloadData()
+    }
+
+    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { forwards.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "pf", for: indexPath)
+        let fwd = forwards[indexPath.row]
+        let running = PortForwardBackend.shared.sessionExists(withPortForwardID: fwd.id)
+
+        var cfg = UIListContentConfiguration.subtitleCell()
+        cfg.text = fwd.shortDescription()
+        cfg.textProperties.font = .rxCode
+        cfg.secondaryText = fwd.getMachineName() ?? String(localized: "No server")
+        cfg.secondaryTextProperties.color = running ? .rxSuccess : .rxInkSecondary
+        cell.contentConfiguration = cfg
+        cell.backgroundColor = .rxSurface
+
+        let sw = UISwitch()
+        sw.onTintColor = .rxAccentSolid
+        sw.isOn = running
+        sw.addAction(UIAction { [weak sw] _ in
+            guard let sw else { return }
+            if sw.isOn {
+                PortForwardBackend.shared.createSession(withPortForwardID: fwd.id)
+            } else {
+                PortForwardBackend.shared.endSession(withPortForwardID: fwd.id)
             }
-            .padding(.horizontal, RX.Space.s4)
-            .padding(.top, RX.Space.s1)
-            .padding(.bottom, RX.Space.s6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(RXBackdrop().ignoresSafeArea())
-        .navigationTitle("Port Forward")
-        .searchable(text: $searchText, prompt: "Search forwards")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    for context in backend.container {
-                        backend.endSession(withPortForwardID: context.info.id)
-                    }
-                } label: {
-                    Label("Stop All", systemImage: "stop.circle")
-                }
-                .disabled(backend.container.isEmpty)
-                Button { editor = EditorTarget(forward: nil) } label: {
-                    Label("New Port Forward", systemImage: "plus")
-                }
+        }, for: .valueChanged)
+        cell.accessoryView = sw
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let fwd = forwards[indexPath.row]
+        guard !PortForwardBackend.shared.sessionExists(withPortForwardID: fwd.id) else { return }
+        TamioUtil.presentModalSheet(EditPortForwardViewController(requestPortForward: fwd.id), wrapInNav: true)
+    }
+
+    override func tableView(
+        _: UITableView,
+        contextMenuConfigurationForRowAt indexPath: IndexPath,
+        point _: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        let fwd = forwards[indexPath.row]
+        let running = PortForwardBackend.shared.sessionExists(withPortForwardID: fwd.id)
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            var actions: [UIAction] = []
+            let edit = UIAction(title: String(localized: "Edit…"), image: UIImage(systemName: "pencil"), attributes: running ? .disabled : []) { _ in
+                TamioUtil.presentModalSheet(EditPortForwardViewController(requestPortForward: fwd.id), wrapInNav: true)
             }
-        }
-        .sheet(item: $editor) { target in
-            NavigationStack { EditPortForwardView(requestPortForward: target.forward) }
+            actions.append(edit)
+            actions.append(UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { _ in
+                PortForwardActions.duplicate(fwd.id)
+            })
+            if let cmd = fwd.getCommand() {
+                actions.append(UIAction(title: String(localized: "Copy SSH Command"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIBridge.sendPasteboard(str: cmd)
+                })
+            }
+            actions.append(UIAction(title: String(localized: "Delete…"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                PortForwardActions.delete(fwd.id)
+            })
+            return UIMenu(children: actions)
         }
     }
 }

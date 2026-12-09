@@ -1,4 +1,4 @@
-# The Mac app: native macOS, SwiftUI on AppKit. Sparkle (updates) is linked
+# The Mac app: native macOS, pure AppKit. Sparkle (updates) is linked
 # and embedded here. Regenerate the project with: xcodegen generate
 name: Tamio
 options:
@@ -16,7 +16,6 @@ packages:
   TamioTerminal: { path: ../../Foundation/TamioTerminal }
   MachineStatus: { path: ../../Foundation/MachineStatus }
   MachineStatusView: { path: ../../Foundation/MachineStatusView }
-  SymbolPicker: { path: ../../Foundation/SymbolPicker }
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -82,7 +81,6 @@ targets:
       - package: TamioTerminal
       - package: MachineStatus
       - package: MachineStatusView
-      - package: SymbolPicker
       - framework: ../../External/Sparkle/Sparkle.framework
         embed: true
         codeSign: true

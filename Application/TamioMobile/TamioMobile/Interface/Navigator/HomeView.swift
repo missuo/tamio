@@ -2,95 +2,715 @@
 //  HomeView.swift
 //  TamioMobile
 //
-//  Start page, as on the Mac: every server's live status card in a dense
-//  grid, a group switcher, search and New Server in the bar, and the
-//  inspector of the card that is selected: beside the cards where the page
-//  is wide enough (iPad), over them as a sheet on a phone.
+//  Pure UIKit Home page: recycled UICollectionView of live StatusCardCells,
+//  group filter segmented strip, UISearchController, and adaptive Inspector
+//  (side-by-side on wide iPad, modal sheet on iPhone).
 //
 
+import Combine
+import MachineStatus
 import MachineStatusView
-import SwiftUI
+import TamioDesign
 import TamioModule
+import UIKit
 
-struct HomeView: View {
-    @EnvironmentObject var store: TamioStore
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.serverActions) private var actions
-    @State private var search = ""
-    @State private var selection: RDMachine.ID?
-    @State private var pageWidth: CGFloat = 0
+@MainActor
+final class HomeViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchResultsUpdating {
+    private let groupSegment = UISegmentedControl()
+    private let groupBar = UIScrollView()
+    private var groupBarHeightConstraint: NSLayoutConstraint!
+    private var collectionView: UICollectionView!
+    private let flowLayout = UICollectionViewFlowLayout()
+    private let inspectorHost = UIView()
+    private var inspectorWidthConstraint: NSLayoutConstraint!
+    private var inspectorVC: MobileServerInspectorViewController?
 
-    /// Room for the cards and the panel side by side; otherwise the panel
-    /// is a sheet.
-    static let sideBySideWidth = ServerInspector.width + StatusCardMetrics.minimumWidth + RX.Space.s4 * 3
+    private var groupFilters: [HomeGroupFilter] = [.all]
+    private var machines: [RDMachine] = []
+    private var searchText = ""
+    private var selectedMachineID: RDMachine.ID?
+    private var cancellables = Set<AnyCancellable>()
+    private var emptyView: UIView?
 
-    var sideBySide: Bool { sizeClass == .regular && pageWidth >= Self.sideBySideWidth }
+    private static let cellID = "StatusCardCell"
+    private static let sideBySideThreshold: CGFloat = 720
+    private static let inspectorWidth: CGFloat = 340
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: RX.Space.s3) {
-                    if !sideBySide {
-                        // The bar of a phone has no room for the switcher.
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HomeGroupSwitcher()
-                        }
-                    }
-                    ServerCardsGrid(search: search, selection: $selection) { machine in
-                        ServerMenuItems(machine: machine, includesTools: false)
-                    } context: { machine in
-                        ServerMenuItems(machine: machine)
-                    }
-                }
-                .padding(.horizontal, RX.Space.s4)
-                .padding(.top, RX.Space.s1)
-                .padding(.bottom, RX.Space.s6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity)
-            if sideBySide, let selection, store.machineGroup.machines.contains(where: { $0.id == selection }) {
-                ServerInspector(machine: selection) { self.selection = nil }
-                    .frame(width: ServerInspector.width)
-                    .padding(.top, RX.Space.s1)
-                    .transition(.move(edge: .trailing).combined(with: .opacity)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.9)))
-            }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+    private var sideBySide: Bool {
+        traitCollection.horizontalSizeClass == .regular && view.bounds.width >= Self.sideBySideThreshold
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "Home")
+        view.backgroundColor = .rxWindow
+        navigationItem.largeTitleDisplayMode = .never
+
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            style: .plain,
+            target: self,
+            action: #selector(newServerTapped)
+        )
+
+        let search = UISearchController(searchResultsController: nil)
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchResultsUpdater = self
+        search.searchBar.placeholder = String(localized: "Search servers")
+        navigationItem.searchController = search
+
+        // Group filter strip
+        groupSegment.addTarget(self, action: #selector(groupChanged), for: .valueChanged)
+        groupSegment.translatesAutoresizingMaskIntoConstraints = false
+        groupBar.showsHorizontalScrollIndicator = false
+        groupBar.translatesAutoresizingMaskIntoConstraints = false
+        groupBar.addSubview(groupSegment)
+        NSLayoutConstraint.activate([
+            groupSegment.topAnchor.constraint(equalTo: groupBar.contentLayoutGuide.topAnchor, constant: 6),
+            groupSegment.bottomAnchor.constraint(equalTo: groupBar.contentLayoutGuide.bottomAnchor, constant: -6),
+            groupSegment.leadingAnchor.constraint(equalTo: groupBar.contentLayoutGuide.leadingAnchor, constant: RX.Space.s4),
+            groupSegment.trailingAnchor.constraint(equalTo: groupBar.contentLayoutGuide.trailingAnchor, constant: -RX.Space.s4),
+            groupSegment.heightAnchor.constraint(equalToConstant: 32),
+        ])
+
+        flowLayout.minimumInteritemSpacing = RX.Space.s3
+        flowLayout.minimumLineSpacing = RX.Space.s3
+        flowLayout.sectionInset = UIEdgeInsets(top: RX.Space.s2, left: RX.Space.s4, bottom: RX.Space.s6, right: RX.Space.s4)
+
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: flowLayout)
+        collectionView.backgroundColor = .clear
+        collectionView.alwaysBounceVertical = true
+        collectionView.keyboardDismissMode = .onDrag
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.register(MobileStatusCardCell.self, forCellWithReuseIdentifier: Self.cellID)
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+
+        inspectorHost.backgroundColor = .clear
+        inspectorHost.translatesAutoresizingMaskIntoConstraints = false
+        inspectorWidthConstraint = inspectorHost.widthAnchor.constraint(equalToConstant: 0)
+        groupBarHeightConstraint = groupBar.heightAnchor.constraint(equalToConstant: 0)
+
+        view.addSubview(groupBar)
+        view.addSubview(collectionView)
+        view.addSubview(inspectorHost)
+
+        NSLayoutConstraint.activate([
+            groupBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            groupBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            groupBar.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
+            groupBarHeightConstraint,
+
+            collectionView.topAnchor.constraint(equalTo: groupBar.bottomAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            inspectorHost.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            inspectorHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            inspectorHost.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            inspectorWidthConstraint,
+        ])
+
+        bindState()
+        rebuildGroups()
+        reloadData()
+
         #if DEBUG
-            // TAMIO_PREVIEW_OPEN=inspector shows the first server's inspector.
-            .onAppear {
-                if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_OPEN"] == "inspector" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { selection = store.machineGroup.machines.first?.id }
+            if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_OPEN"] == "inspector" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    if let first = TamioStore.shared.machineGroup.machines.first?.id {
+                        self?.selectMachine(first)
+                    }
                 }
             }
         #endif
-        .background(RXBackdrop().ignoresSafeArea())
-        .navigationTitle("Home")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Search servers")
-        .toolbar {
-            if sideBySide {
-                ToolbarItem(placement: .principal) { HomeGroupSwitcher() }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        flowLayout.invalidateLayout()
+    }
+
+    private func bindState() {
+        TamioStore.shared.objectWillChange
+            .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                self?.rebuildGroups()
+                self?.reloadData()
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button { actions.newServer() } label: {
-                    Label("New Server", systemImage: "plus")
-                }
-            }
+            .store(in: &cancellables)
+
+        HomeGroupFilterStore.shared.$selection
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reloadData() }
+            .store(in: &cancellables)
+
+        LiveStatusCenter.shared.$isEnabled
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshVisibleCards() }
+            .store(in: &cancellables)
+
+        LiveStatusCenter.shared.objectWillChange
+            .throttle(for: .milliseconds(200), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.refreshVisibleCards() }
+            .store(in: &cancellables)
+    }
+
+    private func rebuildGroups() {
+        let all = TamioStore.shared.machineGroup.machines
+        let groups = Set(all.map(\.group)).filter { !$0.isEmpty }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        guard !groups.isEmpty else {
+            groupFilters = [.all]
+            groupBarHeightConstraint.constant = 0
+            groupBar.isHidden = true
+            return
         }
-        // On a phone the inspector comes up over the cards.
-        .sheet(item: Binding(
-            get: { sideBySide ? nil : selection.map(Selected.init) },
-            set: { selection = $0?.id }
-        )) { selected in
-            ServerInspector(machine: selected.id) { selection = nil }
-                .environmentObject(store)
-                .environment(\.serverActions, actions)
-                .padding(.top, RX.Space.s3)
-                .background(RXBackdrop().ignoresSafeArea())
+        groupFilters = [.all] + groups.map { .group($0) }
+        groupSegment.removeAllSegments()
+        groupSegment.insertSegment(withTitle: String(localized: "All"), at: 0, animated: false)
+        for (i, g) in groups.enumerated() {
+            groupSegment.insertSegment(withTitle: g, at: i + 1, animated: false)
+        }
+        let resolved = HomeGroupFilterStore.shared.selection.resolved(in: all)
+        if resolved != HomeGroupFilterStore.shared.selection {
+            HomeGroupFilterStore.shared.selection = resolved
+        }
+        groupSegment.selectedSegmentIndex = groupFilters.firstIndex(of: resolved) ?? 0
+        groupBar.isHidden = false
+        groupBarHeightConstraint.constant = 44
+    }
+
+    private func reloadData() {
+        let store = TamioStore.shared
+        let filter = HomeGroupFilterStore.shared.selection.resolved(in: store.machineGroup.machines)
+        machines = filter.machines(in: store, search: searchText)
+
+        if let sel = selectedMachineID, !store.machineGroup.machines.contains(where: { $0.id == sel }) {
+            selectMachine(nil)
+        }
+
+        emptyView?.removeFromSuperview()
+        emptyView = nil
+        if store.machineGroup.machines.isEmpty {
+            let empty = RXUIEmptyStateView(
+                icon: "server.rack",
+                title: String(localized: "Save a server to reach it in one click"),
+                message: String(localized: "Its live load, CPU, memory, disk and traffic show here, and it opens a terminal or files in one click."),
+                primaryTitle: String(localized: "New Server")
+            ) {
+                ServerActions.edit(nil)
+            }
+            collectionView.backgroundView = empty
+            emptyView = empty
+        } else if machines.isEmpty {
+            let empty = RXUIEmptyStateView(icon: "magnifyingglass", title: String(localized: "No matches"), message: "")
+            collectionView.backgroundView = empty
+            emptyView = empty
+        } else {
+            collectionView.backgroundView = nil
+        }
+
+        collectionView.reloadData()
+    }
+
+    private func refreshVisibleCards() {
+        for cell in collectionView.visibleCells {
+            (cell as? MobileStatusCardCell)?.rebindLiveSession()
         }
     }
 
-    private struct Selected: Identifiable { let id: RDMachine.ID }
+    @objc private func groupChanged() {
+        let idx = groupSegment.selectedSegmentIndex
+        guard groupFilters.indices.contains(idx) else { return }
+        HomeGroupFilterStore.shared.selection = groupFilters[idx]
+    }
+
+    @objc private func newServerTapped() {
+        ServerActions.edit(nil)
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let text = searchController.searchBar.text ?? ""
+        guard text != searchText else { return }
+        searchText = text
+        reloadData()
+    }
+
+    private func selectMachine(_ id: RDMachine.ID?) {
+        selectedMachineID = id
+        for cell in collectionView.visibleCells {
+            if let c = cell as? MobileStatusCardCell {
+                c.setSelectedCard(c.machineID == id)
+            }
+        }
+
+        if let id {
+            if sideBySide {
+                if let existing = inspectorVC {
+                    existing.setMachine(id)
+                } else {
+                    let vc = MobileServerInspectorViewController(machine: id) { [weak self] in
+                        self?.selectMachine(nil)
+                    }
+                    addChild(vc)
+                    inspectorHost.addSubview(vc.view)
+                    vc.view.rxPinEdges(to: inspectorHost)
+                    vc.didMove(toParent: self)
+                    inspectorVC = vc
+                    inspectorWidthConstraint.constant = Self.inspectorWidth
+                    UIView.animate(withDuration: 0.22) { self.view.layoutIfNeeded() }
+                }
+            } else {
+                let vc = MobileServerInspectorViewController(machine: id) { [weak self] in
+                    self?.selectedMachineID = nil
+                }
+                let nav = UINavigationController(rootViewController: vc)
+                nav.view.tintColor = .rxAccent
+                nav.modalPresentationStyle = .pageSheet
+                if let sheet = nav.sheetPresentationController {
+                    sheet.detents = [.medium(), .large()]
+                    sheet.prefersGrabberVisible = true
+                }
+                present(nav, animated: true)
+            }
+        } else if let existing = inspectorVC {
+            existing.willMove(toParent: nil)
+            existing.view.removeFromSuperview()
+            existing.removeFromParent()
+            inspectorVC = nil
+            inspectorWidthConstraint.constant = 0
+            UIView.animate(withDuration: 0.2) { self.view.layoutIfNeeded() }
+        }
+    }
+
+    // MARK: - UICollectionViewDataSource & FlowLayout
+
+    func collectionView(_: UICollectionView, numberOfItemsInSection _: Int) -> Int { machines.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: Self.cellID, for: indexPath) as! MobileStatusCardCell
+        let machine = machines[indexPath.item]
+        cell.configure(
+            machine: machine,
+            redacted: TamioStore.shared.machineRedacted == .all,
+            selected: machine.id == selectedMachineID
+        )
+        return cell
+    }
+
+    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        selectMachine(machines[indexPath.item].id)
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        contextMenuConfigurationForItemAt indexPath: IndexPath,
+        point _: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        let id = machines[indexPath.item].id
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            ServerMenuBuilder.menu(for: id, includesTools: true)
+        }
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout _: UICollectionViewLayout,
+        sizeForItemAt _: IndexPath
+    ) -> CGSize {
+        let inset = flowLayout.sectionInset.left + flowLayout.sectionInset.right
+        let available = max(260, collectionView.bounds.width - inset)
+        let columns = max(1, Int(((available + RX.Space.s3) / (280 + RX.Space.s3)).rounded(.down)))
+        let width = floor((available - CGFloat(columns - 1) * RX.Space.s3) / CGFloat(columns))
+        return CGSize(width: width, height: 112)
+    }
+}
+
+// MARK: - Recycled StatusCard Cell
+
+@MainActor
+private final class MobileStatusCardCell: UICollectionViewCell {
+    private(set) var machineID: RDMachine.ID?
+    private let card = RXUICardView(cornerRadius: RX.Radius.card)
+    private let dot = RXUIStatusDotView(size: 8)
+    private let nameLabel = RXUIRedactableLabel(font: .rxBodyStrong, color: .rxInk)
+    private let osImageView = UIImageView()
+    private let osLabel = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary)
+    private let terminalBtn = UIButton(type: .system)
+    private let moreBtn = UIButton(type: .system)
+
+    private let gaugesStack = UIStackView()
+    private let cpuRing = RXUIRingGaugeView(size: 40)
+    private let memRing = RXUIRingGaugeView(size: 40)
+    private let diskRing = RXUIRingGaugeView(size: 40)
+
+    private let statusLabel = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary, lines: 2)
+    private var sessionCancellable: AnyCancellable?
+    private var boundSessionID: UUID?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.addSubview(card)
+        card.rxPinEdges(to: contentView)
+
+        osImageView.contentMode = .scaleAspectFit
+        osImageView.tintColor = .rxInkSecondary
+        osImageView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            osImageView.widthAnchor.constraint(equalToConstant: 13),
+            osImageView.heightAnchor.constraint(equalToConstant: 13),
+        ])
+
+        var termCfg = UIButton.Configuration.plain()
+        termCfg.image = UIImage(systemName: "terminal")
+        termCfg.buttonSize = .mini
+        terminalBtn.configuration = termCfg
+        terminalBtn.tintColor = .rxInkSecondary
+        terminalBtn.addAction(UIAction { [weak self] _ in
+            guard let id = self?.machineID else { return }
+            TerminalManager.shared.begin(for: id)
+        }, for: .touchUpInside)
+
+        var moreCfg = UIButton.Configuration.plain()
+        moreCfg.image = UIImage(systemName: "ellipsis")
+        moreCfg.buttonSize = .mini
+        moreBtn.configuration = moreCfg
+        moreBtn.tintColor = .rxInkSecondary
+        moreBtn.showsMenuAsPrimaryAction = true
+
+        let headerRow = UIStackView(arrangedSubviews: [dot, nameLabel, osImageView, osLabel, UIView(), terminalBtn, moreBtn])
+        headerRow.axis = .horizontal
+        headerRow.alignment = .center
+        headerRow.spacing = 6
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        osLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        func ringCol(_ ring: RXUIRingGaugeView, _ title: String) -> UIStackView {
+            let cap = UILabel.rxLabel(title, font: .systemFont(ofSize: 10, weight: .medium), color: .rxInkSecondary, alignment: .center)
+            let s = UIStackView(arrangedSubviews: [ring, cap])
+            s.axis = .vertical
+            s.alignment = .center
+            s.spacing = 2
+            return s
+        }
+
+        gaugesStack.axis = .horizontal
+        gaugesStack.distribution = .fillEqually
+        gaugesStack.alignment = .center
+        gaugesStack.addArrangedSubview(ringCol(cpuRing, "CPU"))
+        gaugesStack.addArrangedSubview(ringCol(memRing, "MEM"))
+        gaugesStack.addArrangedSubview(ringCol(diskRing, "DISK"))
+        gaugesStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let bodyBox = UIView()
+        bodyBox.translatesAutoresizingMaskIntoConstraints = false
+        bodyBox.addSubview(gaugesStack)
+        bodyBox.addSubview(statusLabel)
+        gaugesStack.rxPinEdges(to: bodyBox)
+        NSLayoutConstraint.activate([
+            statusLabel.centerYAnchor.constraint(equalTo: bodyBox.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: bodyBox.leadingAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo: bodyBox.trailingAnchor),
+        ])
+
+        card.addSubview(headerRow)
+        card.addSubview(bodyBox)
+        NSLayoutConstraint.activate([
+            headerRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            headerRow.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+            headerRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
+            headerRow.heightAnchor.constraint(equalToConstant: 24),
+
+            bodyBox.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 6),
+            bodyBox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+            bodyBox.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            bodyBox.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        sessionCancellable?.cancel()
+        sessionCancellable = nil
+        boundSessionID = nil
+        machineID = nil
+    }
+
+    func setSelectedCard(_ selected: Bool) {
+        card.isSelectedCard = selected
+    }
+
+    func configure(machine: RDMachine, redacted: Bool, selected: Bool) {
+        machineID = machine.id
+        nameLabel.rawText = machine.name
+        nameLabel.isRedacted = redacted
+        card.isSelectedCard = selected
+        moreBtn.menu = ServerMenuBuilder.menu(for: machine.id, includesTools: false)
+        rebindLiveSession()
+    }
+
+    func rebindLiveSession() {
+        guard let machineID else { return }
+        let session = LiveStatusCenter.shared.session(for: machineID)
+        if session?.id != boundSessionID {
+            sessionCancellable?.cancel()
+            boundSessionID = session?.id
+            if let session {
+                sessionCancellable = session.objectWillChange
+                    .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
+                    .sink { [weak self, weak session] _ in
+                        self?.updateLive(session: session)
+                    }
+            }
+        }
+        updateLive(session: session)
+    }
+
+    private func updateLive(session: MonitorSession?) {
+        guard let session else {
+            dot.dotColor = .rxInkTertiary
+            osImageView.isHidden = true
+            osLabel.isHidden = true
+            gaugesStack.isHidden = true
+            statusLabel.isHidden = false
+            statusLabel.text = LiveStatusCenter.shared.isEnabled
+                ? String(localized: "Add an identity to show live status.")
+                : String(localized: "Live status is off in Settings.")
+            return
+        }
+
+        switch session.phase {
+        case .connected: dot.dotColor = session.status.hasData ? .rxSuccess : .rxWarning
+        case .connecting: dot.dotColor = .rxWarning
+        case .failed, .closed: dot.dotColor = .rxDanger
+        }
+
+        let sys = session.status.system
+        if let logo = OSLogo.uiImage(for: sys.releaseName) {
+            osImageView.image = logo
+            osImageView.isHidden = false
+        } else {
+            osImageView.isHidden = true
+        }
+        if !sys.releaseName.isEmpty {
+            osLabel.text = sys.releaseName
+            osLabel.isHidden = false
+        } else {
+            osLabel.isHidden = true
+        }
+
+        if case let .failed(msg) = session.phase, !session.status.hasData {
+            gaugesStack.isHidden = true
+            statusLabel.isHidden = false
+            statusLabel.text = String(localized: "Offline · \(msg)")
+        } else if session.status.hasData {
+            gaugesStack.isHidden = false
+            statusLabel.isHidden = true
+            let st = session.status
+            let root = st.fileSystem.elements.first { $0.mountPoint == "/" }
+                ?? st.fileSystem.elements.max { $0.percent < $1.percent }
+            cpuRing.fraction = Double(st.processor.summary.sumUsed) / 100
+            cpuRing.isEmpty = false
+            memRing.fraction = st.memoryUsedPercent / 100
+            memRing.cacheFraction = st.memory.memTotal > 0 ? st.memoryCacheKB / st.memory.memTotal : 0
+            memRing.isEmpty = false
+            diskRing.fraction = Double(root?.percent ?? 0) / 100
+            diskRing.isEmpty = (root == nil)
+        } else {
+            gaugesStack.isHidden = true
+            statusLabel.isHidden = false
+            statusLabel.text = String(localized: "Connecting…")
+        }
+    }
+}
+
+// MARK: - Native UIKit Server Inspector
+
+@MainActor
+final class MobileServerInspectorViewController: UIViewController {
+    private var machineID: RDMachine.ID
+    private let onClose: () -> Void
+    private var cancellables = Set<AnyCancellable>()
+    nonisolated(unsafe) private weak var heldSession: MonitorSession?
+
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+
+    init(machine: RDMachine.ID, onClose: @escaping () -> Void) {
+        machineID = machine
+        self.onClose = onClose
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    deinit {
+        if let s = heldSession {
+            Task { @MainActor in s.releaseDetail() }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .rxWindow
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(closeTapped))
+
+        scroll.alwaysBounceVertical = true
+        stack.axis = .vertical
+        stack.spacing = RX.Space.s3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        view.addSubview(scroll)
+        scroll.rxPinSafeEdges(to: view)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: RX.Space.s3),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: RX.Space.s4),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -RX.Space.s4),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -RX.Space.s6),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -RX.Space.s4 * 2),
+        ])
+
+        setMachine(machineID)
+    }
+
+    func setMachine(_ id: RDMachine.ID) {
+        heldSession?.releaseDetail()
+        heldSession = nil
+        machineID = id
+        cancellables.removeAll()
+
+        if let session = LiveStatusCenter.shared.session(for: id) {
+            session.holdDetail()
+            heldSession = session
+            session.objectWillChange
+                .throttle(for: .milliseconds(350), scheduler: DispatchQueue.main, latest: true)
+                .sink { [weak self] _ in self?.rebuild() }
+                .store(in: &cancellables)
+        }
+        rebuild()
+    }
+
+    @objc private func closeTapped() {
+        onClose()
+        if presentingViewController != nil {
+            dismiss(animated: true)
+        }
+    }
+
+    private func rebuild() {
+        for v in stack.arrangedSubviews {
+            stack.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+        let machine = TamioStore.shared.machineGroup[machineID]
+        title = machine.name
+
+        // Quick action bar
+        let actionRow = UIStackView()
+        actionRow.axis = .horizontal
+        actionRow.distribution = .fillEqually
+        actionRow.spacing = RX.Space.s2
+        for (label, icon, handler) in [
+            (String(localized: "Terminal"), "terminal", { TerminalManager.shared.begin(for: self.machineID) }),
+            (String(localized: "Files"), "folder", { FileTransferManager.shared.begin(for: self.machineID) }),
+            (String(localized: "Monitor"), "waveform.path.ecg", { ServerActions.openMonitor(self.machineID) }),
+            (String(localized: "Edit"), "pencil", { ServerActions.edit(self.machineID) }),
+        ] as [(String, String, () -> Void)] {
+            var cfg = UIButton.Configuration.tinted()
+            cfg.title = label
+            cfg.image = UIImage(systemName: icon)
+            cfg.imagePlacement = .top
+            cfg.imagePadding = 4
+            cfg.baseForegroundColor = .rxAccent
+            cfg.baseBackgroundColor = .rxAccent.withAlphaComponent(0.1)
+            cfg.buttonSize = .small
+            let b = UIButton(configuration: cfg, primaryAction: UIAction { _ in handler() })
+            actionRow.addArrangedSubview(b)
+        }
+        stack.addArrangedSubview(actionRow)
+
+        guard let session = LiveStatusCenter.shared.session(for: machineID), session.status.hasData else {
+            let card = RXUICardView()
+            let lbl = UILabel.rxLabel(String(localized: "Waiting for live metrics…"), font: .rxBody, color: .rxInkSecondary, lines: 0)
+            card.addSubview(lbl)
+            lbl.rxPinEdges(to: card, insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+            stack.addArrangedSubview(card)
+            return
+        }
+
+        let st = session.status
+
+        // System card
+        let sysCard = RXUICardView()
+        let sysStack = UIStackView(arrangedSubviews: [
+            UILabel.rxCapsLabel(String(localized: "System")),
+            UILabel.rxLabel(st.system.releaseName.isEmpty ? "—" : st.system.releaseName, font: .rxBodyStrong, color: .rxInk, lines: 0),
+            UILabel.rxLabel(
+                "\(st.system.hostname) · up \(RXFormat.duration(st.system.uptimeSec)) · \(st.cores) cores",
+                font: .rxHelp,
+                color: .rxInkSecondary,
+                lines: 0
+            ),
+        ])
+        sysStack.axis = .vertical
+        sysStack.spacing = 4
+        sysCard.addSubview(sysStack)
+        sysStack.rxPinEdges(to: sysCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        stack.addArrangedSubview(sysCard)
+
+        // CPU / Mem / Net card
+        let metricCard = RXUICardView()
+        let cpuBar = RXUIUsageBarView(height: 6)
+        cpuBar.setFraction(Double(st.processor.summary.sumUsed) / 100)
+        let memBar = RXUIUsageBarView(height: 6)
+        memBar.setFraction(st.memoryUsedPercent / 100)
+
+        let tx = session.history.transmit.last ?? 0
+        let rx = session.history.receive.last ?? 0
+        let metricStack = UIStackView(arrangedSubviews: [
+            UILabel.rxCapsLabel("CPU · \(Int(st.processor.summary.sumUsed.rounded()))%"),
+            cpuBar,
+            UILabel.rxCapsLabel(String(localized: "Memory · \(ShortBytes.string(st.memoryUsedKB * 1000)) / \(ShortBytes.string(st.memory.memTotal * 1000))")),
+            memBar,
+            UILabel.rxLabel(
+                "Net ↑ \(RXFormat.rateString(tx))   ↓ \(RXFormat.rateString(rx))",
+                font: .rxCode,
+                color: .rxInkSecondary
+            ),
+        ])
+        metricStack.axis = .vertical
+        metricStack.spacing = 8
+        metricCard.addSubview(metricStack)
+        metricStack.rxPinEdges(to: metricCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        stack.addArrangedSubview(metricCard)
+
+        // Disks
+        let disks = st.fileSystem.elements.filter { !$0.size.isEmpty }
+        if !disks.isEmpty {
+            let diskCard = RXUICardView()
+            let diskStack = UIStackView()
+            diskStack.axis = .vertical
+            diskStack.spacing = 8
+            diskStack.addArrangedSubview(UILabel.rxCapsLabel(String(localized: "Disks")))
+            for fs in disks.prefix(6) {
+                let title = UILabel.rxLabel("\(fs.mountPoint)  (\(fs.used) / \(fs.size))", font: .rxHelp, color: .rxInk)
+                let bar = RXUIUsageBarView(height: 5)
+                bar.setFraction(Double(fs.percent) / 100)
+                diskStack.addArrangedSubview(title)
+                diskStack.addArrangedSubview(bar)
+            }
+            diskCard.addSubview(diskStack)
+            diskStack.rxPinEdges(to: diskCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+            stack.addArrangedSubview(diskCard)
+        }
+    }
 }

@@ -1,12 +1,12 @@
 //
 //  DoubleConfirm.swift
-//  Tamio
+//  TamioMobile
 //
 //  Created by Lakr Aream on 2022/2/9.
 //
 
 import TamioModule
-import SwiftUI
+import UIKit
 
 extension UIBridge {
     /// ConfirmDialog: the title names the thing, one sentence of consequence,
@@ -23,7 +23,7 @@ extension UIBridge {
             return
         }
         let alert = UIAlertController(title: message, message: informative, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel, handler: { _ in
             confirmation(false)
         }))
         alert.addAction(UIAlertAction(title: confirmTitle, style: destructive ? .destructive : .default, handler: { _ in

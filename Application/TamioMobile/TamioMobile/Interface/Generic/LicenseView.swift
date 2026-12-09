@@ -2,48 +2,17 @@
 //  LicenseView.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/4.
+//  Pure UIKit bundled license viewer.
 //
 
-import TamioModule
-import SwiftUI
+import TamioDesign
+import UIKit
 
-struct LicenseView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Divider().hidden()
-                LicenseTextView(resource: "LICENSE")
-            }
-            .padding(.bottom)
-            .padding(.horizontal)
-        }
-        .background(RXBackdrop().ignoresSafeArea())
-        .navigationTitle("License")
-    }
-}
-
-/// A bundled text (EULA, LICENSE), read off the main thread: the read would
-/// otherwise run synchronously inside `body`.
-struct LicenseTextView: View {
-    let resource: String
-    @State private var text = ""
-
-    var body: some View {
-        Text(text)
-            .textSelection(.enabled)
-            .font(.footnote)
-            .foregroundStyle(.rxInkSecondary)
-            .task {
-                guard text.isEmpty else { return }
-                text = await Self.load(resource: resource)
-            }
-    }
-
+enum LicenseTextLoader {
     static func load(resource: String) async -> String {
         await Task.detached {
-            guard let bundle = Bundle.main.url(forResource: resource, withExtension: nil),
-                  let str = try? String(contentsOfFile: bundle.path)
+            guard let url = Bundle.main.url(forResource: resource, withExtension: nil),
+                  let str = try? String(contentsOfFile: url.path)
             else {
                 return "Failed to load license info."
             }
@@ -52,8 +21,26 @@ struct LicenseTextView: View {
     }
 }
 
-struct LicenseView_Previews: PreviewProvider {
-    static var previews: some View {
-        LicenseView()
+@MainActor
+final class LicenseViewController: UIViewController {
+    private let textView = UITextView()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "License")
+        view.backgroundColor = .rxWindow
+
+        textView.isEditable = false
+        textView.backgroundColor = .clear
+        textView.textColor = .rxInkSecondary
+        textView.font = .preferredFont(forTextStyle: .footnote)
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 24, right: 16)
+        view.addSubview(textView)
+        textView.rxPinSafeEdges(to: view)
+
+        Task { [weak self] in
+            let text = await LicenseTextLoader.load(resource: "LICENSE")
+            self?.textView.text = text
+        }
     }
 }

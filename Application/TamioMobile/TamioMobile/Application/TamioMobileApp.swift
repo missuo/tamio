@@ -2,34 +2,32 @@
 //  TamioMobileApp.swift
 //  TamioMobile
 //
-//  Created by Lakr Aream on 2022/3/2.
+//  Pure UIKit entry point (AppDelegate + SceneDelegate, zero SwiftUI).
 //
 
-import CodeEditorUI
+import Combine
 import MachineStatusView
-import SwiftUI
+import TamioDesign
 import TamioModule
 import TamioTerminal
+import UIKit
 
 @main
-struct TamioMobileApp: App {
-    @StateObject private var store = TamioStore.shared
-    @Environment(\.scenePhase) private var scenePhase
-
-    init() {
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(
+        _: UIApplication,
+        didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
         #if DEBUG
             NSLog("\nCommand Arguments:\n" + CommandLine.arguments.joined(separator: "\n"))
         #endif
 
-        // Shared file-transfer core lives in TamioModule; register the
-        // platform UI handler it delegates to.
         FileTransferInterface.uiHandler = IOSFileTransferUIHandler()
-
+        _ = TerminalManager.shared
         _ = LogRedirect.shared
         _ = TamioStore.shared
         CloudSync.shared.preferences = SyncedSettings.all
         CloudSync.shared.start()
-        // Every server card shows live status without opening a monitor.
         LiveStatusCenter.shared.start()
         PortForwardBackend.shared.reportProblem = { UIBridge.presentError(with: $0) }
 
@@ -37,13 +35,20 @@ struct TamioMobileApp: App {
             Self.addPreviewServer()
         #endif
         NSLog("static main completed")
+        return true
+    }
+
+    func application(
+        _: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options _: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let cfg = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+        cfg.delegateClass = SceneDelegate.self
+        return cfg
     }
 
     #if DEBUG
-        /// A debug build started with TAMIO_PREVIEW_SERVER=user@host:port and
-        /// TAMIO_PREVIEW_KEY=<private key path> has that server, with that
-        /// key, in its store: the simulator can then be run against a
-        /// throwaway sshd without typing into it.
         private static func addPreviewServer() {
             let environment = ProcessInfo.processInfo.environment
             guard let server = environment["TAMIO_PREVIEW_SERVER"], let keyPath = environment["TAMIO_PREVIEW_KEY"],
@@ -61,7 +66,6 @@ struct TamioMobileApp: App {
             machine.associatedIdentity = identity.id.uuidString
             store.identityGroup.insert(identity)
             store.machineGroup.insert(machine)
-            // A snippet and a forward through it, so those pages have rows.
             if store.snippetGroup.snippets.isEmpty {
                 var snippet = RDSnippet()
                 snippet.name = "Disk usage"
@@ -79,7 +83,6 @@ struct TamioMobileApp: App {
                 forward.targetPort = 80
                 store.portForwardGroup.insert(forward)
             }
-            // TAMIO_PREVIEW_OPEN=terminal opens its terminal once the window is up.
             if environment["TAMIO_PREVIEW_OPEN"] == "terminal" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     TerminalManager.shared.begin(for: machine.id)
@@ -87,57 +90,58 @@ struct TamioMobileApp: App {
             }
         }
     #endif
+}
 
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-                .environmentObject(store)
-                // The shared server views (cards, table, inspector) act through these.
-                .environment(\.serverActions, .ios)
-                #if DEBUG
-                .fullScreenCover(isPresented: .constant(ProcessInfo.processInfo.environment["TAMIO_PREVIEW_EDITOR"] != nil)) {
-                    EditorPreviewScreen()
+@MainActor
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private var licenseCancellable: AnyCancellable?
+
+    func scene(
+        _ scene: UIScene,
+        willConnectTo _: UISceneSession,
+        options _: UIScene.ConnectionOptions
+    ) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let win = UIWindow(windowScene: windowScene)
+        win.tintColor = .rxAccent
+        win.rootViewController = RootContainerViewController()
+        win.makeKeyAndVisible()
+        window = win
+
+        AppearancePreference.applyStored()
+        checkAgreement()
+
+        licenseCancellable = TamioStore.shared.$licenseAgreed
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.checkAgreement() }
+
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_EDITOR"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let preview = EditorPreviewViewController()
+                    TamioUtil.presentModalSheet(preview, wrapInNav: true, addsDoneButton: true, fullScreenOnPhone: true)
                 }
-                #endif
-                .onAppear {
-                    // Warm the shared WebKit process pool so the first
-                    // editor (snippet or remote file) skips the cold
-                    // start. SCodeEditor builds its web view lazily now,
-                    // so nothing else pays this at launch; the hidden view
-                    // gets a second to finish its page load before being
-                    // released, or the load would be cancelled and the
-                    // warm-up defeated.
-                    let prewarm = CodeEditorView()
-                    AppearancePreference.applyStored()
-                    checkAgreement()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                        withExtendedLifetime(prewarm) {
-                            debugPrint("editor \(prewarm) prewarm done")
-                        }
-                    }
-                }
-                .onChange(of: store.licenseAgreed) { _ in
-                    checkAgreement()
-                }
-                // The quiet status sessions run only while the app is on
-                // screen; in the background iOS would cut them off anyway.
-                .onChange(of: scenePhase) { phase in
-                    LiveStatusCenter.shared.setWindowVisible(phase == .active)
-                }
-        }
+            }
+        #endif
     }
 
-    func checkAgreement() {
-        guard !store.licenseAgreed else {
-            return
-        }
-        let host = UIHostingController(rootView: AgreementView())
-        host.preferredContentSize = preferredPopOverSize
-        host.isModalInPresentation = true
-        host.modalTransitionStyle = .coverVertical
-        host.modalPresentationStyle = .formSheet
-        // At launch the window is not in the hierarchy yet; the queue
-        // replays the present once it is.
-        PresentationQueue.present(next: host)
+    func sceneDidBecomeActive(_: UIScene) {
+        LiveStatusCenter.shared.setWindowVisible(true)
+    }
+
+    func sceneWillResignActive(_: UIScene) {
+        LiveStatusCenter.shared.setWindowVisible(false)
+    }
+
+    func sceneDidEnterBackground(_: UIScene) {
+        LiveStatusCenter.shared.setWindowVisible(false)
+    }
+
+    private func checkAgreement() {
+        guard !TamioStore.shared.licenseAgreed else { return }
+        let vc = AgreementViewController()
+        TamioUtil.presentModalSheet(vc, wrapInNav: true, modalInPresentation: true)
     }
 }
