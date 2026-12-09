@@ -15,11 +15,11 @@ import TamioDesign
 import TamioModule
 
 @MainActor
-final class HomeViewController: NSViewController, TamioPageController, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
+final class HomeViewController: NSViewController, TamioPageController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     private let splitStack = NSView()
-    private let scrollView = NSScrollView()
+    private let scrollView = RXTopFadeScrollView()
     private let collectionView = HoverTrackingCollectionView()
-    private let flowLayout = RXResponsiveGridFlowLayout(minItemWidth: StatusCardMetrics.minimumWidth, itemHeight: 104)
+    private let flowLayout = RXResponsiveGridFlowLayout(minItemWidth: StatusCardMetrics.minimumWidth, itemHeight: 114)
     private var emptyView: NSView?
 
     private var inspectorController: ServerInspectorViewController?
@@ -34,7 +34,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
     nonisolated(unsafe) private var keyMonitor: Any?
 
     private static let itemID = NSUserInterfaceItemIdentifier("StatusCardItem")
-    private static let cardHeight: CGFloat = 104
+    private static let cardHeight: CGFloat = 114
     private static let gridSpacing: CGFloat = RX.Space.s3
 
     // MARK: - TamioPageController
@@ -82,7 +82,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
         flowLayout.minimumInteritemSpacing = Self.gridSpacing
         flowLayout.minimumLineSpacing = Self.gridSpacing
         flowLayout.sectionInset = NSEdgeInsets(
-            top: MainWindow.toolbarHeight + RX.Space.s1,
+            top: RX.Space.s2,
             left: RX.Space.s4,
             bottom: RX.Space.s6,
             right: RX.Space.s4
@@ -114,7 +114,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
             splitStack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             splitStack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
-            scrollView.topAnchor.constraint(equalTo: splitStack.topAnchor),
+            scrollView.topAnchor.constraint(equalTo: splitStack.topAnchor, constant: MainWindow.toolbarHeight),
             scrollView.leadingAnchor.constraint(equalTo: splitStack.leadingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: splitStack.bottomAnchor),
         ])
@@ -682,8 +682,8 @@ private final class StatusCardContentView: RXCardView {
             osLabel.frame = .zero
         }
 
-        // Body rect
-        let bodyRect = NSRect(x: padX, y: topY + headerH + 6, width: bounds.width - padX * 2, height: 60)
+        // Body rect (leaves balanced 14pt bottom breathing room under the rings)
+        let bodyRect = NSRect(x: padX, y: topY + headerH + 8, width: bounds.width - padX * 2, height: 58)
         gaugesView.frame = bodyRect
         statusContainer.frame = bodyRect
 
@@ -692,7 +692,7 @@ private final class StatusCardContentView: RXCardView {
         let rings = [(cpuRing, cpuCap), (memRing, memCap), (diskRing, diskCap)]
         for (i, pair) in rings.enumerated() {
             let cx = colW * (CGFloat(i) + 0.5)
-            pair.0.frame = NSRect(x: cx - 20, y: 2, width: 40, height: 40)
+            pair.0.frame = NSRect(x: cx - 20, y: 0, width: 40, height: 40)
             let ch = ceil(pair.1.intrinsicContentSize.height)
             pair.1.frame = NSRect(x: colW * CGFloat(i), y: 44, width: colW, height: ch)
         }

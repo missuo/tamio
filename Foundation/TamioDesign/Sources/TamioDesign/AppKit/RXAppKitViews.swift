@@ -899,18 +899,18 @@
 
         override public var intrinsicContentSize: NSSize {
             let iconW: CGFloat = hasIcon ? 14 : 0
-            return NSSize(width: ceil(12 + iconW + label.intrinsicContentSize.width), height: 20)
+            return NSSize(width: ceil(14 + iconW + label.intrinsicContentSize.width) + 4, height: 20)
         }
 
         override public func layout() {
             super.layout()
-            var x: CGFloat = 6
+            var x: CGFloat = 7
             if hasIcon {
                 iconView.frame = NSRect(x: x, y: (bounds.height - 10) / 2, width: 10, height: 10)
                 x += 14
             }
             let ls = label.intrinsicContentSize
-            label.frame = NSRect(x: x, y: (bounds.height - ls.height) / 2, width: ceil(ls.width), height: ceil(ls.height))
+            label.frame = NSRect(x: x, y: (bounds.height - ls.height) / 2, width: ceil(ls.width) + 4, height: ceil(ls.height))
         }
 
         override public func viewDidChangeEffectiveAppearance() {
@@ -1227,9 +1227,105 @@
     /// Computes `itemSize` directly inside `prepare()` during bounds changes so
     /// sidebar slides and window resizes never suffer 1-frame-lagged `viewDidLayout`
     /// invalidation jitter.
-    public final class RXResponsiveGridFlowLayout: NSCollectionViewFlowLayout {
+    /// `NSScrollView` that gently fades scrolled content along its top edge so
+    /// scrolling cards never end in a harsh razor line under the toolbar.
+    /// When unscrolled (`origin.y <= 0.5`), no layer mask is installed.
+    public final class RXTopFadeScrollView: NSScrollView {
+        public var topFadeHeight: CGFloat = 10 {
+            didSet { updateFadeMask() }
+        }
+
+        private let fadeMaskLayer = CAGradientLayer()
+        private var boundsObserver: NSObjectProtocol?
+
+        override public init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            fadeMaskLayer.colors = [
+                NSColor.clear.cgColor,
+                NSColor.black.cgColor,
+                NSColor.black.cgColor,
+            ]
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { nil }
+
+        deinit {
+            if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
+        }
+
+        override public var contentView: NSClipView {
+            didSet { attachBoundsObserver() }
+        }
+
+        override public func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attachBoundsObserver()
+            updateFadeMask()
+        }
+
+        override public func layout() {
+            super.layout()
+            updateFadeMask()
+        }
+
+        private func attachBoundsObserver() {
+            if let boundsObserver {
+                NotificationCenter.default.removeObserver(boundsObserver)
+                self.boundsObserver = nil
+            }
+            contentView.postsBoundsChangedNotifications = true
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: contentView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateFadeMask() }
+            }
+        }
+
+        private func updateFadeMask() {
+            guard let layer else { return }
+            let h = bounds.height
+            let scrolled = contentView.bounds.origin.y > 0.5
+            guard scrolled, h > topFadeHeight, topFadeHeight > 0 else {
+                if layer.mask != nil { layer.mask = nil }
+                return
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fadeMaskLayer.frame = bounds
+            let flipped = layer.isGeometryFlipped
+            fadeMaskLayer.startPoint = flipped ? CGPoint(x: 0.5, y: 0) : CGPoint(x: 0.5, y: 1)
+            fadeMaskLayer.endPoint = flipped ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 0.5, y: 0)
+            let stop = min(0.5, topFadeHeight / h) as NSNumber
+            fadeMaskLayer.locations = [0, stop, 1]
+            if layer.mask !== fadeMaskLayer {
+                layer.mask = fadeMaskLayer
+            }
+            CATransaction.commit()
+        }
+    }
+
+    /// Deterministic responsive grid layout for `NSCollectionView` that divides
+    /// the visible clip view width evenly across as many columns of at least
+    /// `minItemWidth` as fit, keeping exact `minimumInteritemSpacing` gaps on
+    /// every window resize without `NSCollectionViewFlowLayout`'s stale-width
+    /// justification glitches.
+    public final class RXResponsiveGridFlowLayout: NSCollectionViewLayout {
         public let minItemWidth: CGFloat
         public let itemHeight: CGFloat
+        public var minimumInteritemSpacing: CGFloat = 12
+        public var minimumLineSpacing: CGFloat = 12
+        public var sectionInset: NSEdgeInsets = .init()
+
+        private var cachedAttributes: [NSCollectionViewLayoutAttributes] = []
+        private var cachedContentSize: NSSize = .zero
+        private var cachedWidth: CGFloat = 0
+        private var cachedColumns: Int = 1
+        private weak var observedClipView: NSClipView?
+        private var clipObserver: NSObjectProtocol?
 
         public init(minItemWidth: CGFloat, itemHeight: CGFloat) {
             self.minItemWidth = minItemWidth
@@ -1240,24 +1336,118 @@
         @available(*, unavailable)
         required init?(coder _: NSCoder) { nil }
 
+        deinit {
+            if let clipObserver { NotificationCenter.default.removeObserver(clipObserver) }
+        }
+
+        private var effectiveWidth: CGFloat {
+            guard let cv = collectionView else { return 0 }
+            if let clip = cv.enclosingScrollView?.contentView, clip.bounds.width > 1 {
+                return clip.bounds.width
+            }
+            return cv.bounds.width
+        }
+
+        private func attachClipObserverIfNeeded() {
+            guard let clip = collectionView?.enclosingScrollView?.contentView else { return }
+            guard observedClipView !== clip else { return }
+            if let clipObserver {
+                NotificationCenter.default.removeObserver(clipObserver)
+                self.clipObserver = nil
+            }
+            observedClipView = clip
+            clip.postsFrameChangedNotifications = true
+            clipObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: clip,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let nextWidth = self.effectiveWidth
+                    if abs(nextWidth - self.cachedWidth) > 0.5 {
+                        self.invalidateLayout()
+                    }
+                }
+            }
+        }
+
         override public func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool {
-            guard let cv = collectionView else { return false }
-            return abs(newBounds.width - cv.bounds.width) > 0.5
+            let targetWidth = effectiveWidth > 1 ? effectiveWidth : newBounds.width
+            return abs(targetWidth - cachedWidth) > 0.5
         }
 
         override public func prepare() {
-            if let cv = collectionView {
-                let inset = sectionInset.left + sectionInset.right
-                let available = max(minItemWidth, cv.bounds.width - inset)
-                let spacing = minimumInteritemSpacing
-                let cols = max(1, Int(((available + spacing) / (minItemWidth + spacing)).rounded(.down)))
-                let width = floor((available - CGFloat(cols - 1) * spacing) / CGFloat(cols))
-                let nextSize = NSSize(width: width, height: itemHeight)
-                if itemSize != nextSize {
-                    itemSize = nextSize
-                }
-            }
             super.prepare()
+            attachClipObserverIfNeeded()
+            guard let cv = collectionView else {
+                cachedAttributes = []
+                cachedContentSize = .zero
+                return
+            }
+
+            let width = effectiveWidth
+            cachedWidth = width
+            let itemCount = cv.numberOfSections > 0 ? cv.numberOfItems(inSection: 0) : 0
+            guard width > 1, itemCount > 0 else {
+                cachedAttributes = []
+                cachedContentSize = NSSize(width: max(0, width), height: sectionInset.top + sectionInset.bottom)
+                return
+            }
+
+            let available = max(minItemWidth, width - sectionInset.left - sectionInset.right)
+            let hSpacing = minimumInteritemSpacing
+            let vSpacing = minimumLineSpacing
+            let cols = max(1, Int(((available + hSpacing) / (minItemWidth + hSpacing)).rounded(.down)))
+            cachedColumns = cols
+
+            let exactCardWidth = (available - CGFloat(cols - 1) * hSpacing) / CGFloat(cols)
+            var attrs: [NSCollectionViewLayoutAttributes] = []
+            attrs.reserveCapacity(itemCount)
+
+            for index in 0 ..< itemCount {
+                let col = index % cols
+                let row = index / cols
+                let rawX = sectionInset.left + CGFloat(col) * (exactCardWidth + hSpacing)
+                let x = rawX.rounded()
+                let rightEdge = col == cols - 1
+                    ? (width - sectionInset.right).rounded()
+                    : (rawX + exactCardWidth).rounded()
+                let y = sectionInset.top + CGFloat(row) * (itemHeight + vSpacing)
+                let attr = NSCollectionViewLayoutAttributes(forItemWith: IndexPath(item: index, section: 0))
+                attr.frame = NSRect(x: x, y: y, width: max(1, rightEdge - x), height: itemHeight)
+                attrs.append(attr)
+            }
+
+            cachedAttributes = attrs
+            let rows = (itemCount + cols - 1) / cols
+            let contentHeight = sectionInset.top
+                + CGFloat(rows) * itemHeight
+                + CGFloat(max(0, rows - 1)) * vSpacing
+                + sectionInset.bottom
+            cachedContentSize = NSSize(width: width, height: contentHeight)
+        }
+
+        override public var collectionViewContentSize: NSSize {
+            cachedContentSize
+        }
+
+        override public func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
+            guard indexPath.section == 0, indexPath.item >= 0, indexPath.item < cachedAttributes.count else {
+                return nil
+            }
+            return cachedAttributes[indexPath.item]
+        }
+
+        override public func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+            guard !cachedAttributes.isEmpty, cachedColumns > 0 else { return [] }
+            let rowStride = itemHeight + minimumLineSpacing
+            let firstRow = max(0, Int(floor((rect.minY - sectionInset.top) / rowStride)))
+            let lastRow = max(firstRow, Int(ceil((rect.maxY - sectionInset.top) / rowStride)))
+            let start = min(cachedAttributes.count, firstRow * cachedColumns)
+            let end = min(cachedAttributes.count, (lastRow + 1) * cachedColumns)
+            guard start < end else { return [] }
+            return Array(cachedAttributes[start ..< end])
         }
     }
 #endif

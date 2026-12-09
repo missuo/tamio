@@ -64,7 +64,7 @@ enum SnippetActions {
 // MARK: - Snippets Grid Page
 
 @MainActor
-final class SnippetsViewController: NSViewController, TamioPageController, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
+final class SnippetsViewController: NSViewController, TamioPageController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     private let titleLabel = NSTextField.rxLabel(String(localized: "Snippets"), font: .rxPageTitle, color: .rxInk)
     private let scrollView = NSScrollView()
     private let collectionView = NSCollectionView()

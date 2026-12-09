@@ -267,13 +267,13 @@ final class PortForwardViewController: NSViewController, TamioPageController, NS
             return wrap
 
         case ColID.bind:
-            return NSTextField.rxLabel(":\(fwd.bindPort)", font: .rxCode, color: .rxInk)
+            return centeredCellLabel(":\(fwd.bindPort)", font: .rxCode, color: .rxInk)
 
         case ColID.server:
-            return NSTextField.rxLabel(fwd.getMachineName() ?? "—", font: .rxBody, color: .rxInk)
+            return centeredCellLabel(fwd.getMachineName() ?? "—", font: .rxBody, color: .rxInk)
 
         case ColID.target:
-            return NSTextField.rxLabel("\(fwd.targetHost):\(fwd.targetPort)", font: .rxCode, color: .rxInk)
+            return centeredCellLabel("\(fwd.targetHost):\(fwd.targetPort)", font: .rxCode, color: .rxInk)
 
         case ColID.status:
             let dot = RXStatusDotView(running ? .success : .off, size: .small)
@@ -307,6 +307,20 @@ final class PortForwardViewController: NSViewController, TamioPageController, NS
         default:
             return nil
         }
+    }
+
+    private func centeredCellLabel(_ text: String, font: NSFont, color: NSColor) -> NSView {
+        let lbl = NSTextField.rxLabel(text, font: font, color: color)
+        lbl.lineBreakMode = .byTruncatingTail
+        lbl.translatesAutoresizingMaskIntoConstraints = false
+        let wrap = NSView()
+        wrap.addSubview(lbl)
+        NSLayoutConstraint.activate([
+            lbl.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 2),
+            lbl.trailingAnchor.constraint(lessThanOrEqualTo: wrap.trailingAnchor, constant: -4),
+            lbl.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
+        ])
+        return wrap
     }
 }
 

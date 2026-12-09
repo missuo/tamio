@@ -123,7 +123,7 @@ final class IdentitiesViewController: NSViewController, TamioPageController, NST
     private enum Row { case header(String), identity(RDIdentity) }
 
     private let titleLabel = NSTextField.rxLabel(String(localized: "Identities"), font: .rxPageTitle, color: .rxInk)
-    private let splitRow = NSStackView()
+    private let splitRow = NSView()
     private let listCard = RXCardView()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
@@ -183,14 +183,19 @@ final class IdentitiesViewController: NSViewController, TamioPageController, NST
 
         detailHost.translatesAutoresizingMaskIntoConstraints = false
 
-        splitRow.orientation = .horizontal
-        splitRow.alignment = .top
-        splitRow.spacing = RX.Space.s4
         splitRow.translatesAutoresizingMaskIntoConstraints = false
-        splitRow.addArrangedSubview(listCard)
-        splitRow.addArrangedSubview(detailHost)
-        listCard.heightAnchor.constraint(equalTo: splitRow.heightAnchor).isActive = true
-        detailHost.heightAnchor.constraint(equalTo: splitRow.heightAnchor).isActive = true
+        splitRow.addSubview(listCard)
+        splitRow.addSubview(detailHost)
+        NSLayoutConstraint.activate([
+            listCard.topAnchor.constraint(equalTo: splitRow.topAnchor),
+            listCard.leadingAnchor.constraint(equalTo: splitRow.leadingAnchor),
+            listCard.bottomAnchor.constraint(equalTo: splitRow.bottomAnchor),
+
+            detailHost.topAnchor.constraint(equalTo: splitRow.topAnchor),
+            detailHost.leadingAnchor.constraint(equalTo: listCard.trailingAnchor, constant: RX.Space.s4),
+            detailHost.trailingAnchor.constraint(equalTo: splitRow.trailingAnchor),
+            detailHost.bottomAnchor.constraint(equalTo: splitRow.bottomAnchor),
+        ])
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(titleLabel)
@@ -901,7 +906,10 @@ private final class IdentityDetailPanel: RXCardView {
             m.addItem(RXMenuItem(title: String(localized: "Delete…"), destructive: true) { IdentityActions.delete(identityID) })
             m.popUp(positioning: nil, at: NSPoint(x: 0, y: moreBtn.bounds.height + 2), in: moreBtn)
         }
-        let headerRow = NSStackView(views: [usageLabel, NSView(), moreBtn])
+        let headerSpacer = NSView()
+        headerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        headerSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let headerRow = NSStackView(views: [usageLabel, headerSpacer, moreBtn])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
 
@@ -915,7 +923,10 @@ private final class IdentityDetailPanel: RXCardView {
             TamioStore.shared.identityGroup.insert(self.form.draft.apply(to: self.original))
             self.updateButtons()
         }
-        let footerRow = NSStackView(views: [NSView(), revertBtn, saveBtn])
+        let footerSpacer = NSView()
+        footerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        footerSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let footerRow = NSStackView(views: [footerSpacer, revertBtn, saveBtn])
         footerRow.orientation = .horizontal
         footerRow.spacing = RX.Space.s2
 
@@ -933,9 +944,12 @@ private final class IdentityDetailPanel: RXCardView {
         doc.translatesAutoresizingMaskIntoConstraints = false
         let col = NSStackView(views: [headerRow, form, footerRow])
         col.orientation = .vertical
-        col.alignment = .width
+        col.alignment = .leading
         col.spacing = RX.Space.s4
         col.translatesAutoresizingMaskIntoConstraints = false
+        for item: NSView in [headerRow, form, footerRow] {
+            item.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+        }
         doc.addSubview(col)
         scroll.documentView = doc
         addSubview(scroll)

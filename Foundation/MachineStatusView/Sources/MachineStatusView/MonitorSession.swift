@@ -364,6 +364,16 @@ public final class MonitorCenter: ObservableObject {
         session.shutdown()
     }
 
+    #if DEBUG
+        @discardableResult
+        public func installPreview(for machine: RDMachine) -> MonitorSession {
+            if let existing = session(for: machine.id) { return existing }
+            let preview = MonitorSession.preview(machine: machine)
+            sessions.append(preview)
+            return preview
+        }
+    #endif
+
     public func closeAll() {
         guard !sessions.isEmpty else { return }
         let open = sessions

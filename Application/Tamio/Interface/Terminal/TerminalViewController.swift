@@ -153,9 +153,11 @@ final class TerminalViewController: NSViewController, TamioPageController {
 
         let surfaceStack = NSStackView(views: [disconnectedBanner, surfaceHost])
         surfaceStack.orientation = .vertical
-        surfaceStack.alignment = .width
+        surfaceStack.alignment = .leading
         surfaceStack.spacing = 0
         surfaceStack.translatesAutoresizingMaskIntoConstraints = false
+        disconnectedBanner.widthAnchor.constraint(equalTo: surfaceStack.widthAnchor).isActive = true
+        surfaceHost.widthAnchor.constraint(equalTo: surfaceStack.widthAnchor).isActive = true
         surfaceCard.addSubview(surfaceStack)
         surfaceStack.rxPinEdges(to: surfaceCard)
 

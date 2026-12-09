@@ -54,7 +54,7 @@
             guard rect.width > 0, rect.height > 0 else { return }
             let radius = barHeight / 2
             let trackPath = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-            NSColor.rxSurfaceSunken.setFill()
+            NSColor.rxHairline.setFill()
             trackPath.fill()
 
             NSGraphicsContext.saveGraphicsState()
@@ -219,7 +219,27 @@
 
         override public func draw(_: NSRect) {
             guard bounds.width > 20, bounds.height > 20 else { return }
-            let leftMargin: CGFloat = yAxisFormatter != nil ? 42 : 4
+            let allVals = series.flatMap(\.values).filter(\.isFinite)
+            let lo = yRange?.lowerBound ?? 0
+            let rawMax = yRange?.upperBound ?? max(allVals.max() ?? 1, lo + 1)
+            let span = max(rawMax - lo, 0.0001)
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.rxAxis,
+                .foregroundColor: NSColor.rxInkTertiary,
+            ]
+            let count = max(1, gridLines)
+            var leftMargin: CGFloat = 4
+            if let formatter = yAxisFormatter {
+                var maxLabelW: CGFloat = 34
+                for i in 0 ... count {
+                    let frac = CGFloat(i) / CGFloat(count)
+                    let str = formatter(lo + Double(frac) * span) as NSString
+                    maxLabelW = max(maxLabelW, ceil(str.size(withAttributes: attrs).width))
+                }
+                leftMargin = maxLabelW + 8
+            }
+
             let topPad: CGFloat = 8
             let bottomPad: CGFloat = 8
             let plot = NSRect(
@@ -229,18 +249,8 @@
                 height: max(1, bounds.height - topPad - bottomPad)
             )
 
-            let allVals = series.flatMap(\.values).filter(\.isFinite)
-            let lo = yRange?.lowerBound ?? 0
-            let rawMax = yRange?.upperBound ?? max(allVals.max() ?? 1, lo + 1)
-            let span = max(rawMax - lo, 0.0001)
-
             // Horizontal gridlines & axis labels
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.rxAxis,
-                .foregroundColor: NSColor.rxInkTertiary,
-            ]
             NSColor.rxHairline.setStroke()
-            let count = max(1, gridLines)
             for i in 0 ... count {
                 let frac = CGFloat(i) / CGFloat(count)
                 let y = plot.minY + frac * plot.height
@@ -331,7 +341,7 @@
 
         override public func draw(_: NSRect) {
             guard !usages.isEmpty, bounds.width > 0 else { return }
-            let cols = columnCount(for: bounds.width)
+            let cols = min(usages.count, columnCount(for: bounds.width))
             let tileW = (bounds.width - CGFloat(cols - 1) * spacing) / CGFloat(cols)
             let textAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),

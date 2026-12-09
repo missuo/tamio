@@ -59,6 +59,11 @@
                     case "snippets": AppRouter.shared.route = .snippets
                     case "portForward": AppRouter.shared.route = .portForward
                     case "newServer": AppRouter.shared.presentNewServer = true
+                    case "monitor":
+                        if let machine = TamioStore.shared.machineGroup.machines.first {
+                            let session = MonitorCenter.shared.installPreview(for: machine)
+                            AppRouter.shared.route = .monitor(session.id)
+                        }
                     case "terminal":
                         // A terminal on the first server, for its toolbar.
                         if let machine = TamioStore.shared.machineGroup.machines.first {
@@ -82,6 +87,14 @@
                         var frame = window.frame
                         frame.size.width = width
                         frame.size.height = Double(ProcessInfo.processInfo.environment["TAMIO_BENCH_HEIGHT"] ?? "") ?? frame.height
+                        window.setFrame(frame, display: true)
+                    }
+                }
+                if let width2 = Double(ProcessInfo.processInfo.environment["TAMIO_BENCH_RESIZE_WIDTH"] ?? "") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + max(1.6, delay - 0.8)) {
+                        guard let window = Mac.mainWindow else { return }
+                        var frame = window.frame
+                        frame.size.width = width2
                         window.setFrame(frame, display: true)
                     }
                 }

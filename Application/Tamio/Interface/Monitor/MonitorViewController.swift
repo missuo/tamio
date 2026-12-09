@@ -17,7 +17,7 @@ import TamioModule
 @MainActor
 final class MonitorViewController: NSViewController, TamioPageController {
     private let session: MonitorSession
-    private let scrollView = NSScrollView()
+    private let scrollView = RXTopFadeScrollView()
     private let pageStack = NSStackView()
     private let titleLabel = NSTextField.rxLabel("", font: .rxPageTitle, color: .rxInk)
 
@@ -28,9 +28,11 @@ final class MonitorViewController: NSViewController, TamioPageController {
     private let addrFact = MonitorFactCell(String(localized: "Address"), monospaced: true)
 
     // Dashboard columns (switches 2-col <-> 1-col based on width)
-    private let columnsContainer = NSStackView()
+    private let columnsContainer = RXFlippedView()
     private let leftCol = NSStackView()
     private let rightCol = NSStackView()
+    private var twoColumnConstraints: [NSLayoutConstraint] = []
+    private var oneColumnConstraints: [NSLayoutConstraint] = []
     private let placeholderCard = RXCardView()
     private let placeholderLabel = NSTextField.rxLabel(String(localized: "Connecting…"), font: .rxBody, color: .rxInkSecondary, wraps: true, alignment: .center)
     private let placeholderSpinner = NSProgressIndicator()
@@ -94,6 +96,9 @@ final class MonitorViewController: NSViewController, TamioPageController {
     // MARK: - Lifecycle
 
     override func loadView() {
+        let root = RXFlippedView()
+        self.view = root
+
         let clip = RXFlippedClipView()
         clip.drawsBackground = false
         scrollView.contentView = clip
@@ -102,7 +107,14 @@ final class MonitorViewController: NSViewController, TamioPageController {
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
-        self.view = scrollView
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(scrollView)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: root.topAnchor, constant: MainWindow.toolbarHeight),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
 
         let doc = RXFlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
@@ -112,10 +124,27 @@ final class MonitorViewController: NSViewController, TamioPageController {
         pageStack.spacing = RX.Space.s5
         pageStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let factsRow = NSStackView(views: [hostFact, osFact, uptimeFact, addrFact])
-        factsRow.orientation = .horizontal
-        factsRow.distribution = .fillEqually
-        factsRow.spacing = RX.Space.s4
+        let factsRow = NSView()
+        factsRow.translatesAutoresizingMaskIntoConstraints = false
+        let factCells: [NSView] = [hostFact, osFact, uptimeFact, addrFact]
+        for cell in factCells {
+            cell.translatesAutoresizingMaskIntoConstraints = false
+            factsRow.addSubview(cell)
+            NSLayoutConstraint.activate([
+                cell.topAnchor.constraint(equalTo: factsRow.topAnchor),
+                cell.bottomAnchor.constraint(equalTo: factsRow.bottomAnchor),
+            ])
+        }
+        NSLayoutConstraint.activate([
+            hostFact.leadingAnchor.constraint(equalTo: factsRow.leadingAnchor),
+            osFact.leadingAnchor.constraint(equalTo: hostFact.trailingAnchor, constant: RX.Space.s4),
+            uptimeFact.leadingAnchor.constraint(equalTo: osFact.trailingAnchor, constant: RX.Space.s4),
+            addrFact.leadingAnchor.constraint(equalTo: uptimeFact.trailingAnchor, constant: RX.Space.s4),
+            addrFact.trailingAnchor.constraint(equalTo: factsRow.trailingAnchor),
+            osFact.widthAnchor.constraint(equalTo: hostFact.widthAnchor),
+            uptimeFact.widthAnchor.constraint(equalTo: hostFact.widthAnchor),
+            addrFact.widthAnchor.constraint(equalTo: hostFact.widthAnchor),
+        ])
 
         // Placeholder
         placeholderSpinner.style = .spinning
@@ -133,28 +162,77 @@ final class MonitorViewController: NSViewController, TamioPageController {
             phStack.widthAnchor.constraint(lessThanOrEqualToConstant: 400),
         ])
 
-        // Columns
+        // Columns — explicit Auto Layout constraints (never relying on
+        // NSStackView.alignment = .width or .fillEqually, which shrink cards
+        // with lower intrinsic widths and leave gaps between columns).
         leftCol.orientation = .vertical
-        leftCol.alignment = .width
+        leftCol.alignment = .leading
         leftCol.spacing = RX.Space.s4
-        for v: NSView in [loadCard, cpuCard, memCard, diskCard] { leftCol.addArrangedSubview(v) }
+        leftCol.translatesAutoresizingMaskIntoConstraints = false
+        for v: NSView in [loadCard, cpuCard, memCard, diskCard] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            leftCol.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
+        }
 
-        let throughputRow = NSStackView(views: [rxCard, txCard])
-        throughputRow.orientation = .horizontal
-        throughputRow.distribution = .fillEqually
-        throughputRow.spacing = RX.Space.s4
+        let throughputRow = NSView()
+        throughputRow.translatesAutoresizingMaskIntoConstraints = false
+        rxCard.translatesAutoresizingMaskIntoConstraints = false
+        txCard.translatesAutoresizingMaskIntoConstraints = false
+        throughputRow.addSubview(rxCard)
+        throughputRow.addSubview(txCard)
+        NSLayoutConstraint.activate([
+            rxCard.topAnchor.constraint(equalTo: throughputRow.topAnchor),
+            rxCard.leadingAnchor.constraint(equalTo: throughputRow.leadingAnchor),
+            rxCard.bottomAnchor.constraint(equalTo: throughputRow.bottomAnchor),
+
+            txCard.topAnchor.constraint(equalTo: throughputRow.topAnchor),
+            txCard.leadingAnchor.constraint(equalTo: rxCard.trailingAnchor, constant: RX.Space.s4),
+            txCard.trailingAnchor.constraint(equalTo: throughputRow.trailingAnchor),
+            txCard.bottomAnchor.constraint(equalTo: throughputRow.bottomAnchor),
+            txCard.widthAnchor.constraint(equalTo: rxCard.widthAnchor),
+        ])
 
         rightCol.orientation = .vertical
-        rightCol.alignment = .width
+        rightCol.alignment = .leading
         rightCol.spacing = RX.Space.s4
-        for v: NSView in [throughputRow, netCard, gpuCard] { rightCol.addArrangedSubview(v) }
+        rightCol.translatesAutoresizingMaskIntoConstraints = false
+        for v: NSView in [throughputRow, netCard, gpuCard] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            rightCol.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
+        }
 
-        columnsContainer.orientation = .horizontal
-        columnsContainer.alignment = .top
-        columnsContainer.distribution = .fillEqually
-        columnsContainer.spacing = RX.Space.s4
-        columnsContainer.addArrangedSubview(leftCol)
-        columnsContainer.addArrangedSubview(rightCol)
+        columnsContainer.translatesAutoresizingMaskIntoConstraints = false
+        columnsContainer.addSubview(leftCol)
+        columnsContainer.addSubview(rightCol)
+        leftCol.setContentHuggingPriority(.required, for: .vertical)
+        rightCol.setContentHuggingPriority(.required, for: .vertical)
+
+        let compactHeight = columnsContainer.heightAnchor.constraint(equalToConstant: 0)
+        compactHeight.priority = .init(1)
+
+        twoColumnConstraints = [
+            leftCol.topAnchor.constraint(equalTo: columnsContainer.topAnchor),
+            leftCol.leadingAnchor.constraint(equalTo: columnsContainer.leadingAnchor),
+            rightCol.topAnchor.constraint(equalTo: columnsContainer.topAnchor),
+            rightCol.leadingAnchor.constraint(equalTo: leftCol.trailingAnchor, constant: RX.Space.s4),
+            rightCol.trailingAnchor.constraint(equalTo: columnsContainer.trailingAnchor),
+            rightCol.widthAnchor.constraint(equalTo: leftCol.widthAnchor),
+            columnsContainer.bottomAnchor.constraint(greaterThanOrEqualTo: leftCol.bottomAnchor),
+            columnsContainer.bottomAnchor.constraint(greaterThanOrEqualTo: rightCol.bottomAnchor),
+            compactHeight,
+        ]
+        oneColumnConstraints = [
+            leftCol.topAnchor.constraint(equalTo: columnsContainer.topAnchor),
+            leftCol.leadingAnchor.constraint(equalTo: columnsContainer.leadingAnchor),
+            leftCol.trailingAnchor.constraint(equalTo: columnsContainer.trailingAnchor),
+            rightCol.topAnchor.constraint(equalTo: leftCol.bottomAnchor, constant: RX.Space.s4),
+            rightCol.leadingAnchor.constraint(equalTo: columnsContainer.leadingAnchor),
+            rightCol.trailingAnchor.constraint(equalTo: columnsContainer.trailingAnchor),
+            rightCol.bottomAnchor.constraint(equalTo: columnsContainer.bottomAnchor),
+        ]
+        NSLayoutConstraint.activate(twoColumnConstraints)
 
         for item: NSView in [titleLabel, factsRow, placeholderCard, columnsContainer] {
             pageStack.addArrangedSubview(item)
@@ -169,7 +247,7 @@ final class MonitorViewController: NSViewController, TamioPageController {
             doc.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
             doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
 
-            pageStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: MainWindow.toolbarHeight + RX.Space.s3),
+            pageStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: RX.Space.s3),
             pageStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: RX.Space.s6),
             pageStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -RX.Space.s6),
             pageStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -RX.Space.s6),
@@ -184,9 +262,13 @@ final class MonitorViewController: NSViewController, TamioPageController {
         let shouldBeTwo = (view.bounds.width - RX.Space.s6 * 2) >= 760
         if shouldBeTwo != isTwoColumn {
             isTwoColumn = shouldBeTwo
-            columnsContainer.orientation = shouldBeTwo ? .horizontal : .vertical
-            columnsContainer.distribution = shouldBeTwo ? .fillEqually : .fill
-            columnsContainer.alignment = shouldBeTwo ? .top : .width
+            if shouldBeTwo {
+                NSLayoutConstraint.deactivate(oneColumnConstraints)
+                NSLayoutConstraint.activate(twoColumnConstraints)
+            } else {
+                NSLayoutConstraint.deactivate(twoColumnConstraints)
+                NSLayoutConstraint.activate(oneColumnConstraints)
+            }
         }
     }
 
@@ -273,6 +355,13 @@ private final class MonitorFactCell: NSView {
     }
 }
 
+private func makeFlexSpacer() -> NSView {
+    let spacer = NSView()
+    spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+    spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    return spacer
+}
+
 private final class MonitorLoadCardView: RXCardView {
     private let valueLabel = NSTextField.rxLabel("0.00", font: .rxMetricXL, color: .rxInk)
     private let subLabel = NSTextField.rxLabel("", font: .rxHelp, color: .rxInkSecondary)
@@ -285,7 +374,7 @@ private final class MonitorLoadCardView: RXCardView {
         left.orientation = .vertical
         left.alignment = .leading
         left.spacing = 4
-        let body = NSStackView(views: [left, NSView(), rings])
+        let body = NSStackView(views: [left, makeFlexSpacer(), rings])
         body.orientation = .horizontal
         body.alignment = .centerY
         let col = NSStackView(views: [head, body])
@@ -319,7 +408,7 @@ private final class MonitorCPUCardView: RXCardView {
     init() {
         super.init(cornerRadius: RX.Radius.card, glassy: true)
         let head = NSTextField.rxCapsLabel(String(localized: "Processor"))
-        let top = NSStackView(views: [pctLabel, NSView(), detailLabel])
+        let top = NSStackView(views: [pctLabel, makeFlexSpacer(), detailLabel])
         top.orientation = .horizontal
         top.alignment = .firstBaseline
 
@@ -365,7 +454,7 @@ private final class MonitorMemoryCardView: RXCardView {
     init() {
         super.init(cornerRadius: RX.Radius.card, glassy: true)
         let head = NSTextField.rxCapsLabel(String(localized: "Memory"))
-        let top = NSStackView(views: [metricLabel, NSView(), subLabel])
+        let top = NSStackView(views: [metricLabel, makeFlexSpacer(), subLabel])
         top.orientation = .horizontal
         top.alignment = .firstBaseline
 
@@ -390,7 +479,7 @@ private final class MonitorMemoryCardView: RXCardView {
         splitBar.parts = [
             (st.memoryUsedKB, .rxAccent),
             (st.memoryCacheKB, .rxSeries2),
-            (mem.memFree, .rxSurfaceSunken),
+            (mem.memFree, .rxHairline),
         ]
         let hasSwap = mem.swapTotal > 0
         swapLabel.isHidden = !hasSwap
@@ -435,15 +524,18 @@ private final class MonitorDisksCardView: RXCardView {
         for disk in items {
             let mount = NSTextField.rxLabel(disk.mountPoint, font: .rxBodyStrong, color: .rxInk)
             let stats = NSTextField.rxLabel("\(disk.used) / \(disk.size) (\(Int(disk.percent))%)", font: .rxHelp, color: .rxInkSecondary)
-            let row = NSStackView(views: [mount, NSView(), stats])
+            let row = NSStackView(views: [mount, makeFlexSpacer(), stats])
             row.orientation = .horizontal
             let bar = RXUsageBarView(height: 6)
             bar.setFraction(Double(disk.percent) / 100, color: .rxAccent, thresholds: true)
             let item = NSStackView(views: [row, bar])
             item.orientation = .vertical
-            item.alignment = .width
+            item.alignment = .leading
             item.spacing = 4
+            row.widthAnchor.constraint(equalTo: item.widthAnchor).isActive = true
+            bar.widthAnchor.constraint(equalTo: item.widthAnchor).isActive = true
             listStack.addArrangedSubview(item)
+            item.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
         }
         isHidden = items.isEmpty
     }
@@ -517,9 +609,10 @@ private final class MonitorNetworkCardView: RXCardView {
                 font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                 color: .rxInkSecondary
             )
-            let row = NSStackView(views: [name, NSView(), rates])
+            let row = NSStackView(views: [name, makeFlexSpacer(), rates])
             row.orientation = .horizontal
             listStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
         }
         isHidden = ifaces.isEmpty
     }
@@ -562,15 +655,18 @@ private final class MonitorGraphicsCardView: RXCardView {
                 font: .rxHelp,
                 color: .rxInkSecondary
             )
-            let row = NSStackView(views: [name, NSView(), stats])
+            let row = NSStackView(views: [name, makeFlexSpacer(), stats])
             row.orientation = .horizontal
             let bar = RXUsageBarView(height: 6)
             bar.setFraction(Double(gpu.utilization.gpu_util) / 100, color: .rxAccent, thresholds: true)
             let item = NSStackView(views: [row, bar])
             item.orientation = .vertical
-            item.alignment = .width
+            item.alignment = .leading
             item.spacing = 4
+            row.widthAnchor.constraint(equalTo: item.widthAnchor).isActive = true
+            bar.widthAnchor.constraint(equalTo: item.widthAnchor).isActive = true
             listStack.addArrangedSubview(item)
+            item.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
         }
     }
 }
