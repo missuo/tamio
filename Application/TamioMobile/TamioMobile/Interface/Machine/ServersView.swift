@@ -18,11 +18,8 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
     private var searchText = ""
     private var cancellables = Set<AnyCancellable>()
     nonisolated(unsafe) private var liveTimer: Timer?
-    private var selectBtn: UIBarButtonItem!
     private var redactionBtn: UIBarButtonItem!
     private var openTerminalsBtn: UIBarButtonItem!
-    private var batchOpenBtn: UIBarButtonItem!
-    private var batchDeleteBtn: UIBarButtonItem!
 
     init() {
         super.init(style: .insetGrouped)
@@ -38,7 +35,6 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         tableView.register(MobileServerRowCell.self, forCellReuseIdentifier: "server")
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
-        tableView.allowsMultipleSelectionDuringEditing = true
 
         let search = UISearchController(searchResultsController: nil)
         search.obscuresBackgroundDuringPresentation = false
@@ -46,18 +42,10 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         search.searchBar.placeholder = String(localized: "Search servers")
         navigationItem.searchController = search
 
-        selectBtn = UIBarButtonItem(title: String(localized: "Select"), style: .plain, target: self, action: #selector(toggleSelectMode))
-        navigationItem.leftBarButtonItem = selectBtn
-
         let newBtn = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(newServerTapped))
         openTerminalsBtn = UIBarButtonItem(image: UIImage(systemName: "rectangle.stack.badge.plus"), style: .plain, target: self, action: #selector(openTerminalsTapped))
         redactionBtn = UIBarButtonItem(image: UIImage(systemName: "eye"), menu: buildRedactionMenu())
         navigationItem.rightBarButtonItems = [newBtn, openTerminalsBtn, redactionBtn]
-
-        batchOpenBtn = UIBarButtonItem(title: String(localized: "Open Terminal"), style: .plain, target: self, action: #selector(batchOpenTapped))
-        batchDeleteBtn = UIBarButtonItem(title: String(localized: "Delete"), style: .plain, target: self, action: #selector(batchDeleteTapped))
-        batchDeleteBtn.tintColor = .rxDanger
-        toolbarItems = [batchOpenBtn, UIBarButtonItem.flexibleSpace(), batchDeleteBtn]
 
         TamioStore.shared.objectWillChange
             .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
@@ -81,7 +69,6 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         super.viewWillDisappear(animated)
         liveTimer?.invalidate()
         liveTimer = nil
-        if isEditing { setEditing(false, animated: false) }
     }
 
     deinit {
@@ -93,45 +80,6 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         liveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshVisibleRows() }
         }
-    }
-
-    override func setEditing(_ editing: Bool, animated: Bool) {
-        super.setEditing(editing, animated: animated)
-        selectBtn.title = editing ? String(localized: "Done") : String(localized: "Select")
-        navigationController?.setToolbarHidden(!editing, animated: animated)
-        updateBatchToolbar()
-    }
-
-    @objc private func toggleSelectMode() {
-        setEditing(!isEditing, animated: true)
-    }
-
-    private func selectedMachineIDs() -> [RDMachine.ID] {
-        (tableView.indexPathsForSelectedRows ?? []).compactMap { ip in
-            machines.indices.contains(ip.row) ? machines[ip.row].id : nil
-        }
-    }
-
-    private func updateBatchToolbar() {
-        let count = tableView.indexPathsForSelectedRows?.count ?? 0
-        batchOpenBtn.isEnabled = count > 0
-        batchDeleteBtn.isEnabled = count > 0
-        batchOpenBtn.title = count > 0 ? String(localized: "Open Terminal (\(count))") : String(localized: "Open Terminal")
-        batchDeleteBtn.title = count > 0 ? String(localized: "Delete (\(count))") : String(localized: "Delete")
-    }
-
-    @objc private func batchOpenTapped() {
-        let ids = selectedMachineIDs()
-        guard !ids.isEmpty else { return }
-        setEditing(false, animated: true)
-        for id in ids { TerminalManager.shared.begin(for: id) }
-    }
-
-    @objc private func batchDeleteTapped() {
-        let ids = selectedMachineIDs()
-        guard !ids.isEmpty else { return }
-        ServerActions.delete(ids)
-        setEditing(false, animated: true)
     }
 
     private func buildRedactionMenu() -> UIMenu {
@@ -156,8 +104,6 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         let filtered = searchText.isEmpty ? all : all.filter { $0.isQualifiedForSearch(text: searchText) }
         machines = filtered.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         openTerminalsBtn.isEnabled = !all.isEmpty
-        selectBtn.isEnabled = !machines.isEmpty
-        if machines.isEmpty, isEditing { setEditing(false, animated: false) }
         redactionBtn.image = UIImage(systemName: TamioStore.shared.machineRedacted == .none ? "eye" : "eye.slash")
 
         if all.isEmpty {
@@ -173,7 +119,6 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
             tableView.backgroundView = nil
         }
         tableView.reloadData()
-        updateBatchToolbar()
     }
 
     private func refreshVisibleRows() {
@@ -210,24 +155,8 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if isEditing {
-            updateBatchToolbar()
-            return
-        }
         tableView.deselectRow(at: indexPath, animated: true)
         TerminalManager.shared.begin(for: machines[indexPath.row].id)
-    }
-
-    override func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
-        if isEditing { updateBatchToolbar() }
-    }
-
-    override func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt _: IndexPath) -> Bool {
-        true
-    }
-
-    override func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
-        setEditing(true, animated: true)
     }
 
     override func tableView(

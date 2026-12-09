@@ -51,17 +51,8 @@ public struct RDIdentity: Codable, Identifiable, Equatable, Sendable {
     public var attachment: [String: String]
 
     public func shortDescription() -> String {
-        guard username.count > 0 else {
-            return String(localized: "Unknown Error")
-        }
-        var build = String(localized: "User \(username) with \(getKeyType())")
-        if group.count > 0 {
-            build += " " + String(localized: "Group<\(group)>")
-        }
-        if comment.count > 0 {
-            build += " (\(comment))"
-        }
-        return build
+        let parts = [authDescription, comment].filter { !$0.isEmpty }
+        return parts.joined(separator: " · ")
     }
 
     public func getKeyType() -> String {

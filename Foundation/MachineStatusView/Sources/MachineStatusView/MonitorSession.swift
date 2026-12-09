@@ -103,6 +103,13 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
     private var updateTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
+    private struct PauseState: Sendable {
+        var paused = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let pauseState = OSAllocatedUnfairLock(initialState: PauseState())
+
     private static let queue = DispatchQueue(label: "sb.moe.tamio.monitor", attributes: .concurrent)
 
     /// What the session reads each round. A monitor page reads everything;
@@ -194,12 +201,47 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
         max(1, TamioStore.shared.workerMonitorInterval)
     }
 
+    /// Suspends polling without tearing down the SSH connection or discarding
+    /// the last readings. Resuming wakes the loop immediately.
+    public func setPaused(_ paused: Bool) {
+        let toResume: [CheckedContinuation<Void, Never>] = pauseState.withLock { state in
+            state.paused = paused
+            guard !paused else { return [] }
+            let waiters = state.waiters
+            state.waiters.removeAll()
+            return waiters
+        }
+        for waiter in toResume { waiter.resume() }
+    }
+
+    private func waitWhilePaused() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let resumeNow = pauseState.withLock { state -> Bool in
+                    if !state.paused || Task.isCancelled { return true }
+                    state.waiters.append(continuation)
+                    return false
+                }
+                if resumeNow { continuation.resume() }
+            }
+        } onCancel: {
+            let toResume: [CheckedContinuation<Void, Never>] = pauseState.withLock { state in
+                let waiters = state.waiters
+                state.waiters.removeAll()
+                return waiters
+            }
+            for waiter in toResume { waiter.resume() }
+        }
+    }
+
     private func updateLoop() async {
         var failures = 0
         /// Rounds in a row that read nothing; a server that never answers
         /// is not reconnected every second.
         var emptyRounds = 0
         while !Task.isCancelled {
+            await waitWhilePaused()
+            if Task.isCancelled { break }
             if !(shell.isConnected && shell.isAuthenticated) {
                 // Statics belong to the connection; a reconnect may land on
                 // a reimaged or different host.
@@ -310,6 +352,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
 
     public func shutdown() {
         updateTask?.cancel()
+        setPaused(false)
         let shell = shell
         MonitorSession.queue.async {
             shell.requestDisconnectAndWait()
@@ -373,6 +416,10 @@ public final class MonitorCenter: ObservableObject {
             return preview
         }
     #endif
+
+    public func setPaused(_ paused: Bool) {
+        for session in sessions { session.setPaused(paused) }
+    }
 
     public func closeAll() {
         guard !sessions.isEmpty else { return }

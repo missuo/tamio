@@ -33,6 +33,7 @@ public final class LiveStatusCenter: ObservableObject {
     private var leasedUntil: [RDMachine.ID: Date] = [:]
     private var leaseTimer: Task<Void, Never>?
     private var windowVisible = true
+    private var paused = false
     private var cancellables = Set<AnyCancellable>()
 
     private struct Fingerprint: Equatable {
@@ -74,6 +75,17 @@ public final class LiveStatusCenter: ObservableObject {
         guard windowVisible != visible else { return }
         windowVisible = visible
         sync()
+    }
+
+    /// Suspends polling on existing sessions without closing them or discarding
+    /// their cached readings (used on iOS background/foreground switches so
+    /// returning to the app never flashes every card back to "Connecting…").
+    public func setPaused(_ paused: Bool) {
+        guard self.paused != paused else { return }
+        self.paused = paused
+        for session in sessions.values {
+            session.setPaused(paused)
+        }
     }
 
     /// The freshest session for a server: its open monitor, else the
@@ -175,7 +187,9 @@ public final class LiveStatusCenter: ObservableObject {
             let fingerprint = Fingerprint(machine, identity)
             if sessions[machine.id] != nil, startedFrom[machine.id] == fingerprint { continue }
             sessions[machine.id]?.shutdown()
-            sessions[machine.id] = MonitorSession(machine: machine, identity: identity, recordsConnection: false, detailed: false)
+            let session = MonitorSession(machine: machine, identity: identity, recordsConnection: false, detailed: false)
+            if paused { session.setPaused(true) }
+            sessions[machine.id] = session
             startedFrom[machine.id] = fingerprint
         }
     }

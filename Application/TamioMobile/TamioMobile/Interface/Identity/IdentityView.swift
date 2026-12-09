@@ -105,7 +105,7 @@ final class IdentityViewController: UITableViewController, UISearchResultsUpdati
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { groups[section].identities.count }
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         let n = groups[section].name
-        return n.isEmpty ? String(localized: "Ungrouped") : n
+        return n.isEmpty ? nil : n
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

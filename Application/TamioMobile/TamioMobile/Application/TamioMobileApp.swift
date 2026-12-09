@@ -169,16 +169,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
     }
 
-    func sceneDidBecomeActive(_: UIScene) {
-        LiveStatusCenter.shared.setWindowVisible(true)
+    func sceneWillEnterForeground(_: UIScene) {
+        LiveStatusCenter.shared.setPaused(false)
+        MonitorCenter.shared.setPaused(false)
     }
 
-    func sceneWillResignActive(_: UIScene) {
-        LiveStatusCenter.shared.setWindowVisible(false)
+    func sceneDidBecomeActive(_: UIScene) {
+        LiveStatusCenter.shared.setPaused(false)
+        MonitorCenter.shared.setPaused(false)
     }
 
     func sceneDidEnterBackground(_: UIScene) {
-        LiveStatusCenter.shared.setWindowVisible(false)
+        LiveStatusCenter.shared.setPaused(true)
+        MonitorCenter.shared.setPaused(true)
     }
 
     private func checkAgreement() {

@@ -13,7 +13,12 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Removed
+- **Removed the Select multi-select button on iOS and iPadOS.** Home and Servers keep a cleaner navigation bar without batch selection controls on mobile.
+
 ### Fixed
+- **Returning to Tamio on iOS no longer reconnects every server from scratch.** Switching apps or entering background now pauses live-status polling without tearing down `MonitorSession` connections or wiping cached readings, and `sceneWillResignActive` (Control Center, Notification Center, Face ID) no longer stops live updates.
+- **iOS identities no longer show "Unknown Error" or an "Ungrouped" header.** Updated `RDIdentity.shortDescription()` to describe username-less SSH keys using `authDescription` (such as `Key pair · ed25519`) instead of falling back to `"Unknown Error"`, and hid the `"Ungrouped"` section header on iOS when an identity has no group.
 - **iOS terminal stays above the keyboard and closes in one step.** Pinned the terminal surface's bottom edge to `keyboardLayoutGuide` so raising the software keyboard resizes the terminal above it instead of covering input, and confirming "Close Session" now ends the session and dismisses the terminal screen immediately instead of requiring a second tap.
 
 ## [0.3.3] - 2026-12-09

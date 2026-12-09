@@ -32,14 +32,9 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
     private var machines: [RDMachine] = []
     private var searchText = ""
     private var selectedMachineID: RDMachine.ID?
-    private var multiSelectedIDs: Set<RDMachine.ID> = []
-    private var isSelecting = false
     private var lastLayoutWidth: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
     private var emptyView: UIView?
-    private var selectBtn: UIBarButtonItem!
-    private var batchOpenBtn: UIBarButtonItem!
-    private var batchDeleteBtn: UIBarButtonItem!
 
     private static let cellID = "StatusCardCell"
     private static let sideBySideThreshold: CGFloat = 720
@@ -55,20 +50,12 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         view.backgroundColor = .rxWindow
         navigationItem.largeTitleDisplayMode = .never
 
-        selectBtn = UIBarButtonItem(title: String(localized: "Select"), style: .plain, target: self, action: #selector(toggleSelectMode))
-        navigationItem.leftBarButtonItem = selectBtn
-
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "plus"),
             style: .plain,
             target: self,
             action: #selector(newServerTapped)
         )
-
-        batchOpenBtn = UIBarButtonItem(title: String(localized: "Open Terminal"), style: .plain, target: self, action: #selector(batchOpenTapped))
-        batchDeleteBtn = UIBarButtonItem(title: String(localized: "Delete"), style: .plain, target: self, action: #selector(batchDeleteTapped))
-        batchDeleteBtn.tintColor = .rxDanger
-        toolbarItems = [batchOpenBtn, UIBarButtonItem.flexibleSpace(), batchDeleteBtn]
 
         let search = UISearchController(searchResultsController: nil)
         search.obscuresBackgroundDuringPresentation = false
@@ -146,11 +133,6 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         #endif
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if isSelecting { setSelectMode(false, animated: false) }
-    }
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if needsScrollToTop {
@@ -162,47 +144,6 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
             lastLayoutWidth = w
             flowLayout.invalidateLayout()
         }
-    }
-
-    @objc private func toggleSelectMode() {
-        setSelectMode(!isSelecting, animated: true)
-    }
-
-    private func setSelectMode(_ active: Bool, animated: Bool) {
-        guard isSelecting != active else { return }
-        isSelecting = active
-        multiSelectedIDs.removeAll()
-        if active { selectMachine(nil) }
-        selectBtn.title = active ? String(localized: "Done") : String(localized: "Select")
-        navigationController?.setToolbarHidden(!active, animated: animated)
-        updateBatchToolbar()
-        for cell in collectionView.visibleCells {
-            if let c = cell as? MobileStatusCardCell, let id = c.machineID {
-                c.setSelectedCard(active ? multiSelectedIDs.contains(id) : id == selectedMachineID)
-            }
-        }
-    }
-
-    private func updateBatchToolbar() {
-        let count = multiSelectedIDs.count
-        batchOpenBtn.isEnabled = count > 0
-        batchDeleteBtn.isEnabled = count > 0
-        batchOpenBtn.title = count > 0 ? String(localized: "Open Terminal (\(count))") : String(localized: "Open Terminal")
-        batchDeleteBtn.title = count > 0 ? String(localized: "Delete (\(count))") : String(localized: "Delete")
-    }
-
-    @objc private func batchOpenTapped() {
-        let ids = machines.map(\.id).filter { multiSelectedIDs.contains($0) }
-        guard !ids.isEmpty else { return }
-        setSelectMode(false, animated: true)
-        for id in ids { TerminalManager.shared.begin(for: id) }
-    }
-
-    @objc private func batchDeleteTapped() {
-        let ids = machines.map(\.id).filter { multiSelectedIDs.contains($0) }
-        guard !ids.isEmpty else { return }
-        ServerActions.delete(ids)
-        setSelectMode(false, animated: true)
     }
 
     private func bindState() {
@@ -278,12 +219,6 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         let store = TamioStore.shared
         let filter = HomeGroupFilterStore.shared.selection.resolved(in: store.machineGroup.machines)
         machines = filter.machines(in: store, search: searchText)
-
-        let visibleIDs = Set(machines.map(\.id))
-        multiSelectedIDs.formIntersection(visibleIDs)
-        selectBtn.isEnabled = !machines.isEmpty
-        if machines.isEmpty, isSelecting { setSelectMode(false, animated: false) }
-        updateBatchToolbar()
 
         if let sel = selectedMachineID, !store.machineGroup.machines.contains(where: { $0.id == sel }) {
             selectMachine(nil)
@@ -390,30 +325,16 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: Self.cellID, for: indexPath) as! MobileStatusCardCell
         let machine = machines[indexPath.item]
-        let isSelected = isSelecting ? multiSelectedIDs.contains(machine.id) : (machine.id == selectedMachineID)
         cell.configure(
             machine: machine,
             redacted: TamioStore.shared.machineRedacted == .all,
-            selected: isSelected
+            selected: machine.id == selectedMachineID
         )
         return cell
     }
 
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        let id = machines[indexPath.item].id
-        if isSelecting {
-            if multiSelectedIDs.contains(id) {
-                multiSelectedIDs.remove(id)
-            } else {
-                multiSelectedIDs.insert(id)
-            }
-            if let cell = collectionView.cellForItem(at: indexPath) as? MobileStatusCardCell {
-                cell.setSelectedCard(multiSelectedIDs.contains(id))
-            }
-            updateBatchToolbar()
-            return
-        }
-        selectMachine(id)
+    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        selectMachine(machines[indexPath.item].id)
     }
 
     func collectionView(
