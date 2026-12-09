@@ -13,18 +13,40 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Changed
+- **Rebuilt the Mac and iOS/iPadOS interfaces in pure AppKit and UIKit.** Every
+  screen on macOS (`Application/Tamio`) and iOS/iPadOS (`Application/TamioMobile`)
+  now uses native AppKit/UIKit controls (`NSTableView`/`UITableView`,
+  `NSCollectionView`/`UICollectionView`, CoreGraphics gauges and charts, native
+  Runestone editing, and direct Ghostty mounting) with no SwiftUI hosting bridges,
+  eliminating UI lag during sidebar slides, scrolling, and page switches.
+- **Updated Ghostty and Sparkle.** Ghostty (`libghostty-spm`) is updated to
+  `2.2.2026120701` (with `font-thicken` defaulting to off for cleaner Latin and
+  CJK strokes), and Sparkle is updated to `2.10.1`.
+
 ### Fixed
 - **Server status no longer holds on to every reading it took.** Each round
   of status left its finished command, and everything that command printed,
   on the connection until the connection closed; with a few dozen servers
   that came to hundreds of megabytes within hours, and more work for every
-  round after. A finished command is now let go at once.
-- **Opening Servers on macOS 15 no longer crashes** when the toolbar lays out the privacy menu's icon.
+  round after. A finished command is now let go at once. ([#23](https://github.com/missuo/tamio/pull/23))
 - **Tamio no longer grows by hundreds of megabytes over days.** Each time a
   connection was dropped on a link that had gone quiet (the Mac slept, the
   network changed, a server stopped answering), about 96 KB of it stayed in
   memory for good; server status reconnects all day, so a Mac left running
-  reached 500 MB and more. The connection is now let go of in full.
+  reached 500 MB and more. The connection is now let go of in full. ([#22](https://github.com/missuo/tamio/pull/22))
+- **Opening Servers on macOS 15 no longer crashes** when the toolbar lays out the
+  privacy menu's icon. ([#20](https://github.com/missuo/tamio/pull/20))
+- **Clicking the Dock icon restores a minimized main window.** When the main
+  window was minimized (including with "Minimize windows into application icon"
+  enabled), clicking Tamio's Dock icon or running `open -a Tamio` now
+  deminiaturizes the window and brings it to the front. ([#21](https://github.com/missuo/tamio/issues/21))
+- **Smoother sidebar transitions and cleaner toolbar icons.** Group tabs no longer
+  overlap the sidebar, toolbar icons no longer carry Liquid Glass capsules or clip
+  at the edges, and sidebar and table rows stay steady when showing or hiding the
+  sidebar.
 
 ## [0.2.21] - 2026-11-07
 
