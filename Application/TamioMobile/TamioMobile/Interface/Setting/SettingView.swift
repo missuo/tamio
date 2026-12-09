@@ -74,7 +74,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0: return 5 // General
-        case 1: return 2 // iCloud Sync
+        case 1: return CloudSync.shared.isOn ? 4 : 1 // iCloud Sync
         case 2: return 4 // Connection & Monitor
         case 3: return 1 // Terminal (Ghostty)
         case 4: return 4 // About
@@ -144,18 +144,19 @@ final class SettingsViewController: UITableViewController {
             let sync = CloudSync.shared
             var cfg = UIListContentConfiguration.subtitleCell()
             cfg.text = String(localized: "Encrypted iCloud Sync")
-            cfg.secondaryText = sync.isOn
-                ? String(localized: "Enabled · End-to-end encrypted")
-                : String(localized: "Sync servers, identities, snippets, and settings across devices.")
-            cfg.secondaryTextProperties.color = sync.isOn ? .rxSuccess : .rxInkSecondary
+            let (subtitle, color) = syncStatusDisplay(sync)
+            cfg.secondaryText = subtitle
+            cfg.secondaryTextProperties.color = color
+            cfg.secondaryTextProperties.numberOfLines = 0
             cell.contentConfiguration = cfg
             let sw = UISwitch()
             sw.onTintColor = .rxAccentSolid
             sw.isOn = sync.isOn
+            sw.isEnabled = sync.problem == nil || sync.isOn
             sw.addAction(UIAction { [weak self, weak sw] _ in
                 guard let self, let sw else { return }
                 if sw.isOn {
-                    self.promptSyncPassphrase()
+                    self.promptSyncPassphrase(replacing: false)
                 } else {
                     sync.turnOff()
                 }
@@ -164,11 +165,45 @@ final class SettingsViewController: UITableViewController {
             cell.selectionStyle = .none
 
         case (1, 1):
+            let sync = CloudSync.shared
             var cfg = cell.defaultContentConfiguration()
-            cfg.text = String(localized: "Sync Now")
-            cfg.textProperties.color = CloudSync.shared.isOn ? .rxAccent : .rxInkTertiary
+            switch sync.status {
+            case .locked:
+                cfg.text = String(localized: "Enter Passphrase…")
+                cfg.textProperties.color = .rxAccent
+            case .unreadable:
+                cfg.text = String(localized: "Replace Data in iCloud…")
+                cfg.textProperties.color = .rxWarning
+            case .unavailable:
+                cfg.text = String(localized: "Sync Unavailable")
+                cfg.textProperties.color = .rxInkTertiary
+            default:
+                cfg.text = sync.status == .syncing ? String(localized: "Syncing…") : String(localized: "Sync Now")
+                cfg.textProperties.color = sync.status == .syncing ? .rxInkTertiary : .rxAccent
+            }
             cell.contentConfiguration = cfg
-            cell.selectionStyle = CloudSync.shared.isOn ? .default : .none
+            cell.selectionStyle = (sync.status == .syncing || sync.problem != nil) ? .none : .default
+
+        case (1, 2):
+            let sync = CloudSync.shared
+            var cfg = UIListContentConfiguration.subtitleCell()
+            cfg.text = String(localized: "Passphrase")
+            cfg.secondaryText = sync.currentPassphrase != nil
+                ? String(localized: "Tap to view, copy, or change your sync passphrase.")
+                : String(localized: "Enter the passphrase used on your other devices.")
+            cfg.secondaryTextProperties.color = .rxInkSecondary
+            cfg.secondaryTextProperties.numberOfLines = 0
+            cell.contentConfiguration = cfg
+            cell.accessoryType = .disclosureIndicator
+
+        case (1, 3):
+            var cfg = UIListContentConfiguration.subtitleCell()
+            cfg.text = String(localized: "Replace Data in iCloud…")
+            cfg.textProperties.color = .rxDanger
+            cfg.secondaryText = String(localized: "Overwrite iCloud with this device's servers and settings.")
+            cfg.secondaryTextProperties.color = .rxInkSecondary
+            cfg.secondaryTextProperties.numberOfLines = 0
+            cell.contentConfiguration = cfg
 
         // MARK: Connection & Monitor
         case (2, 0):
@@ -305,7 +340,22 @@ final class SettingsViewController: UITableViewController {
         case (0, 4):
             UIBridge.openFileContainer()
         case (1, 1):
-            if CloudSync.shared.isOn { CloudSync.shared.sync() }
+            let sync = CloudSync.shared
+            guard sync.isOn, sync.problem == nil else { return }
+            switch sync.status {
+            case .locked:
+                promptSyncPassphrase(replacing: false)
+            case .unreadable:
+                promptSyncPassphrase(replacing: true)
+            case .syncing, .unavailable, .off:
+                break
+            case .synced, .failed:
+                sync.sync()
+            }
+        case (1, 2):
+            showPassphraseOptions()
+        case (1, 3):
+            confirmReplaceCloudData()
         case (2, 1):
             guard KnownHosts.shared.count > 0 else { return }
             UIBridge.requiresConfirmation(message: String(localized: "Forget all saved host keys?")) { [weak self] ok in
@@ -339,10 +389,78 @@ final class SettingsViewController: UITableViewController {
         }
     }
 
-    private func promptSyncPassphrase() {
-        let alert = UIAlertController(
+    private func syncStatusDisplay(_ sync: CloudSync) -> (String, UIColor) {
+        if let problem = sync.problem {
+            return (problem, .rxDanger)
+        }
+        switch sync.status {
+        case .off:
+            return (String(localized: "Sync servers, identities, snippets, and settings across devices."), .rxInkSecondary)
+        case let .unavailable(reason):
+            return (reason, .rxDanger)
+        case .syncing:
+            return (String(localized: "Syncing…"), .rxInkSecondary)
+        case let .synced(date):
+            let time = date.formatted(date: .omitted, time: .shortened)
+            return (String(localized: "Synced · \(time)"), .rxSuccess)
+        case .locked:
+            return (String(localized: "Passphrase required to unlock iCloud data."), .rxWarning)
+        case .unreadable:
+            return (String(localized: "Data in iCloud could not be read."), .rxDanger)
+        case let .failed(reason):
+            return (reason, .rxDanger)
+        }
+    }
+
+    private func showPassphraseOptions() {
+        let sync = CloudSync.shared
+        let sheet = UIAlertController(
             title: String(localized: "iCloud Sync Passphrase"),
-            message: String(localized: "Enter a passphrase to encrypt your synced servers and identities."),
+            message: sync.currentPassphrase.map { String(localized: "Current passphrase: \($0)") }
+                ?? String(localized: "No passphrase is saved on this device yet."),
+            preferredStyle: .actionSheet
+        )
+        if let pass = sync.currentPassphrase {
+            sheet.addAction(UIAlertAction(title: String(localized: "Copy Passphrase"), style: .default) { _ in
+                UIBridge.sendPasteboard(str: pass)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Enter Existing Passphrase…"), style: .default) { [weak self] _ in
+            self?.promptSyncPassphrase(replacing: false)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Change Passphrase…"), style: .default) { [weak self] _ in
+            self?.promptSyncPassphrase(replacing: true)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let cell = tableView.cellForRow(at: IndexPath(row: 2, section: 1)) {
+            sheet.popoverPresentationController?.sourceView = cell
+            sheet.popoverPresentationController?.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func confirmReplaceCloudData() {
+        UIBridge.requiresConfirmation(
+            message: String(localized: "Replace data in iCloud?"),
+            informative: String(localized: "This device's servers, identities, snippets, and settings will replace what is stored in iCloud."),
+            confirmTitle: String(localized: "Replace"),
+            destructive: true
+        ) { [weak self] ok in
+            guard ok else { return }
+            if CloudSync.shared.currentPassphrase != nil {
+                CloudSync.shared.replaceStoredData()
+            } else {
+                self?.promptSyncPassphrase(replacing: true)
+            }
+        }
+    }
+
+    private func promptSyncPassphrase(replacing: Bool) {
+        let alert = UIAlertController(
+            title: replacing ? String(localized: "New Sync Passphrase") : String(localized: "iCloud Sync Passphrase"),
+            message: replacing
+                ? String(localized: "Use at least \(CloudSync.minimumPassphraseLength) characters. Other devices will need this passphrase.")
+                : String(localized: "Enter the passphrase used to encrypt your synced servers and identities."),
             preferredStyle: .alert
         )
         alert.addTextField { tf in
@@ -352,13 +470,18 @@ final class SettingsViewController: UITableViewController {
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
             self?.tableView.reloadSections(IndexSet(integer: 1), with: .none)
         })
-        alert.addAction(UIAlertAction(title: String(localized: "Enable"), style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: replacing ? String(localized: "Save") : String(localized: "Enable"), style: .default) { [weak self, weak alert] _ in
             let pass = alert?.textFields?.first?.text ?? ""
-            guard !pass.isEmpty else {
+            guard pass.count >= CloudSync.minimumPassphraseLength || (!replacing && !pass.isEmpty) else {
+                UIBridge.presentError(with: String(localized: "Passphrase must be at least \(CloudSync.minimumPassphraseLength) characters."))
                 self?.tableView.reloadSections(IndexSet(integer: 1), with: .none)
                 return
             }
-            CloudSync.shared.turnOn(passphrase: pass)
+            if replacing {
+                CloudSync.shared.replaceStoredData(passphrase: pass)
+            } else {
+                CloudSync.shared.turnOn(passphrase: pass)
+            }
             self?.tableView.reloadSections(IndexSet(integer: 1), with: .none)
         })
         present(alert, animated: true)

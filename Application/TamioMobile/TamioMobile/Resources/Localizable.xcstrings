@@ -22119,6 +22119,326 @@
           }
         }
       }
+    },
+    "Sync Unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync Unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步不可用"
+          }
+        }
+      }
+    },
+    "Synced · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步 · %@"
+          }
+        }
+      }
+    },
+    "Passphrase required to unlock iCloud data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passphrase required to unlock iCloud data."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入口令以解锁 iCloud 数据。"
+          }
+        }
+      }
+    },
+    "Data in iCloud could not be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data in iCloud could not be read."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 iCloud 中的数据。"
+          }
+        }
+      }
+    },
+    "Tap to view, copy, or change your sync passphrase.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to view, copy, or change your sync passphrase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点查看、复制或更改同步口令。"
+          }
+        }
+      }
+    },
+    "Enter the passphrase used on your other devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the passphrase used on your other devices."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入其他设备上使用的同步口令。"
+          }
+        }
+      }
+    },
+    "Replace Data in iCloud…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace Data in iCloud…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换 iCloud 中的数据…"
+          }
+        }
+      }
+    },
+    "Overwrite iCloud with this device’s servers and settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite iCloud with this device’s servers and settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用此设备的服务器与设置覆盖 iCloud。"
+          }
+        }
+      }
+    },
+    "Overwrite iCloud with this device's servers and settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite iCloud with this device's servers and settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用此设备的服务器与设置覆盖 iCloud。"
+          }
+        }
+      }
+    },
+    "Current passphrase: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current passphrase: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前口令：%@"
+          }
+        }
+      }
+    },
+    "No passphrase is saved on this device yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No passphrase is saved on this device yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备尚未保存口令。"
+          }
+        }
+      }
+    },
+    "Copy Passphrase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Passphrase"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制口令"
+          }
+        }
+      }
+    },
+    "Enter Existing Passphrase…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter Existing Passphrase…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入已有口令…"
+          }
+        }
+      }
+    },
+    "Change Passphrase…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Passphrase…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改口令…"
+          }
+        }
+      }
+    },
+    "Replace data in iCloud?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace data in iCloud?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换 iCloud 中的数据？"
+          }
+        }
+      }
+    },
+    "This device's servers, identities, snippets, and settings will replace what is stored in iCloud.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device's servers, identities, snippets, and settings will replace what is stored in iCloud."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备的服务器、身份、代码片段与设置将覆盖 iCloud 中已保存的数据。"
+          }
+        }
+      }
+    },
+    "New Sync Passphrase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Sync Passphrase"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新同步口令"
+          }
+        }
+      }
+    },
+    "Use at least %lld characters. Other devices will need this passphrase.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use at least %lld characters. Other devices will need this passphrase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少需要 %lld 个字符。其他设备将需要使用此口令。"
+          }
+        }
+      }
+    },
+    "Enter the passphrase used to encrypt your synced servers and identities.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the passphrase used to encrypt your synced servers and identities."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入用于加密同步服务器与身份的口令。"
+          }
+        }
+      }
+    },
+    "Passphrase must be at least %lld characters.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passphrase must be at least %lld characters."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "口令长度至少需要 %lld 个字符。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

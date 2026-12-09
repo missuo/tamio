@@ -26,8 +26,14 @@ protocol SyncTransport: AnyObject {
     var problem: String? { get }
     /// Called when another device has stored something.
     var changed: (() -> Void)? { get set }
+    /// Nudges the backing store to pull remote changes before reading.
+    func refresh()
     func read() -> Data?
     func write(_ data: Data?) throws
+}
+
+extension SyncTransport {
+    func refresh() {}
 }
 
 @MainActor
@@ -52,6 +58,11 @@ final class CloudKeyValueTransport: SyncTransport {
 
     var problem: String? {
         Self.isEntitled ? nil : String(localized: "This copy of Tamio is not signed for iCloud, so it cannot sync.")
+    }
+
+    func refresh() {
+        guard Self.isEntitled else { return }
+        cloud.synchronize()
     }
 
     func read() -> Data? {
@@ -80,14 +91,20 @@ final class CloudKeyValueTransport: SyncTransport {
             guard let task = SecTaskCreateFromSelf(nil) else { return false }
             return SecTaskCopyValueForEntitlement(task, entitlement as CFString, nil) != nil
         #else
-            // iOS does not; there the provisioning profile is asked, which the
-            // scripts that sign the app follow.
-            return profileGrants(entitlement)
+            // Development, Ad Hoc, and TestFlight builds carry an embedded
+            // provisioning profile we can inspect directly. App Store builds
+            // strip that profile and carry SC_Info instead, and always include
+            // the signed iCloud entitlements from TamioMobile.entitlements.
+            let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+            if FileManager.default.fileExists(atPath: profile.path) {
+                return profileGrants(entitlement, profile: profile)
+            }
+            let scInfo = Bundle.main.bundleURL.appendingPathComponent("SC_Info")
+            return FileManager.default.fileExists(atPath: scInfo.path)
         #endif
     }()
 
-    private static func profileGrants(_ entitlement: String) -> Bool {
-        let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+    private static func profileGrants(_ entitlement: String, profile: URL) -> Bool {
         // A signed (CMS) file with a property list inside.
         guard let data = try? Data(contentsOf: profile),
               let start = data.range(of: Data("<?xml".utf8)),

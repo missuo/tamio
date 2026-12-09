@@ -402,6 +402,7 @@ public final class CloudSync: ObservableObject {
         }
         running = true
         if case .synced = status {} else { status = .syncing }
+        transport.refresh()
 
         var input = SyncInput(
             machines: store.machineGroup.machines,
