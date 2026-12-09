@@ -212,18 +212,20 @@ static NSString *NSRemoteShellHostKeyTypeName(int type) {
         [self unsafeKeepAliveCheck];
         [self unsafeDispatchSourceMakeDecision];
         NSMutableArray *newArray = [[NSMutableArray alloc] init];
+        // Written out rather than as a do { } while (0) macro: a `continue`
+        // inside one only leaves the do, so every finished channel was kept,
+        // with everything it had printed, until the connection closed.
         for (id<NSRemoteOperableObject> object in [self.operableObjects copy]) {
-#define NSRemoteOperableObjectCheck(OBJECT) \
-do { \
-if (!(OBJECT)) { continue; } \
-if (![(OBJECT) unsafeInsanityCheckAndReturnDidSuccess]) { \
-[(OBJECT) unsafeDisconnectAndPrepareForRelease]; \
-continue; \
-} \
-} while (0);
-            NSRemoteOperableObjectCheck(object);
+            if (!object) { continue; }
+            if (![object unsafeInsanityCheckAndReturnDidSuccess]) {
+                [object unsafeDisconnectAndPrepareForRelease];
+                continue;
+            }
             [object unsafeCallNonblockingOperations];
-            NSRemoteOperableObjectCheck(object);
+            if (![object unsafeInsanityCheckAndReturnDidSuccess]) {
+                [object unsafeDisconnectAndPrepareForRelease];
+                continue;
+            }
             [newArray addObject:object];
         }
         self.operableObjects = newArray;

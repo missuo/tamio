@@ -14,6 +14,11 @@ the user. To release, rename that heading to the version and date
 ## [Unreleased]
 
 ### Fixed
+- **Server status no longer holds on to every reading it took.** Each round
+  of status left its finished command, and everything that command printed,
+  on the connection until the connection closed; with a few dozen servers
+  that came to hundreds of megabytes within hours, and more work for every
+  round after. A finished command is now let go at once.
 - **Opening Servers on macOS 15 no longer crashes** when the toolbar lays out the privacy menu's icon.
 - **Tamio no longer grows by hundreds of megabytes over days.** Each time a
   connection was dropped on a link that had gone quiet (the Mac slept, the
