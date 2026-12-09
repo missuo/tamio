@@ -15,6 +15,11 @@ the user. To release, rename that heading to the version and date
 
 ### Fixed
 - **Opening Servers on macOS 15 no longer crashes** when the toolbar lays out the privacy menu's icon.
+- **Tamio no longer grows by hundreds of megabytes over days.** Each time a
+  connection was dropped on a link that had gone quiet (the Mac slept, the
+  network changed, a server stopped answering), about 96 KB of it stayed in
+  memory for good; server status reconnects all day, so a Mac left running
+  reached 500 MB and more. The connection is now let go of in full.
 
 ## [0.2.21] - 2026-11-07
 
