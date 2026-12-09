@@ -13,6 +13,12 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-08
+
+### Added
+- **Hover close button and multi-select for sidebar sessions.** Hovering over any session row in the sidebar reveals a quick close (`×`) button; `⌘`-click and `⇧`-click select multiple session tabs so you can right-click to close them in one step.
+- **Multi-select and batch delete on Servers and Home.** Both the Servers list and Home card grid now support `⌘`-click, `⇧`-click, and `⌘A` multi-selection, with right-click context menus (and Delete/`⌘⌫`) to open terminals, copy addresses, or delete multiple servers at once.
+
 ## [0.3.1] - 2026-12-08
 
 ### Fixed
