@@ -19,6 +19,9 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
     private let groupSegment = UISegmentedControl()
     private let groupBar = UIScrollView()
     private var groupBarHeightConstraint: NSLayoutConstraint!
+    private var collectionTopToGroupBar: NSLayoutConstraint!
+    private var collectionTopToView: NSLayoutConstraint!
+    private var needsScrollToTop = false
     private var collectionView: UICollectionView!
     private let flowLayout = UICollectionViewFlowLayout()
     private let inspectorHost = UIView()
@@ -104,6 +107,8 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         inspectorHost.translatesAutoresizingMaskIntoConstraints = false
         inspectorWidthConstraint = inspectorHost.widthAnchor.constraint(equalToConstant: 0)
         groupBarHeightConstraint = groupBar.heightAnchor.constraint(equalToConstant: 0)
+        collectionTopToGroupBar = collectionView.topAnchor.constraint(equalTo: groupBar.bottomAnchor)
+        collectionTopToView = collectionView.topAnchor.constraint(equalTo: view.topAnchor)
 
         view.addSubview(groupBar)
         view.addSubview(collectionView)
@@ -115,7 +120,7 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
             groupBar.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
             groupBarHeightConstraint,
 
-            collectionView.topAnchor.constraint(equalTo: groupBar.bottomAnchor),
+            collectionTopToGroupBar,
             collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -148,6 +153,10 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if needsScrollToTop {
+            needsScrollToTop = false
+            collectionView.contentOffset = CGPoint(x: collectionView.contentOffset.x, y: -collectionView.adjustedContentInset.top)
+        }
         let w = collectionView.bounds.width
         if abs(w - lastLayoutWidth) > 0.5 {
             lastLayoutWidth = w
@@ -229,8 +238,7 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         guard !groups.isEmpty else {
             groupFilters = [.all]
-            groupBarHeightConstraint.constant = 0
-            groupBar.isHidden = true
+            setGroupBarVisible(false)
             return
         }
         groupFilters = [.all] + groups.map { .group($0) }
@@ -244,8 +252,26 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
             HomeGroupFilterStore.shared.selection = resolved
         }
         groupSegment.selectedSegmentIndex = groupFilters.firstIndex(of: resolved) ?? 0
-        groupBar.isHidden = false
-        groupBarHeightConstraint.constant = 44
+        setGroupBarVisible(true)
+    }
+
+    /// Without groups the card list fills the whole view and scrolls under the
+    /// navigation and search bars, as Servers and Snippets do, so its empty
+    /// state centres at the same height as theirs. With groups it starts below
+    /// the group strip.
+    private func setGroupBarVisible(_ visible: Bool) {
+        groupBar.isHidden = !visible
+        groupBarHeightConstraint.constant = visible ? 44 : 0
+        let fillsView = collectionTopToView.isActive
+        guard fillsView == visible else { return }
+        let wasAtTop = collectionView.contentOffset.y <= -collectionView.adjustedContentInset.top + 0.5
+        collectionTopToGroupBar.isActive = false
+        collectionTopToView.isActive = false
+        (visible ? collectionTopToGroupBar : collectionTopToView).isActive = true
+        if wasAtTop {
+            needsScrollToTop = true
+            view.setNeedsLayout()
+        }
     }
 
     private func reloadData() {

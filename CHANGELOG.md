@@ -21,6 +21,7 @@ the user. To release, rename that heading to the version and date
 
 ### Fixed
 - **iOS and iPadOS launch cleanly without a black screen.** Declared `UISceneDelegateClassName` (`TamioSceneDelegate`) explicitly in `UIApplicationSceneManifest`, added a scene-connection fallback when upgrading over persisted SwiftUI sessions, and fixed `RXUIEmptyStateView` centering inside table and collection `backgroundView` containers.
+- **The empty Home page on iOS centres its message like the other tabs.** Without server groups, Home's card list now fills the screen under the navigation and search bars as Servers and Snippets do, so "Save a server to reach it in one click" no longer sits about 85 points lower than their empty states.
 - **iPad detail grids and charts stay clear of the sidebar and show visible tracks.** Pinned Home, Snippets, and File Transfer detail views to safe-area horizontal bounds on iPad, improved iPad sidebar selection contrast, restored visible track contrast and dynamic Y-axis label margins in UIKit charts, and fixed a debug-only `CFString` retain leak in `AES.swift`.
 
 ## [0.3.2] - 2026-12-08
