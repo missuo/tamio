@@ -3,7 +3,7 @@
 //  TamioMobile
 //
 //  Pure UIKit Home page: recycled UICollectionView of live StatusCardCells,
-//  group filter segmented strip, UISearchController, and adaptive Inspector
+//  group filter menu in the navigation bar, UISearchController, and adaptive Inspector
 //  (side-by-side on wide iPad, modal sheet on iPhone).
 //
 
@@ -16,12 +16,8 @@ import UIKit
 
 @MainActor
 final class HomeViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchResultsUpdating {
-    private let groupSegment = UISegmentedControl()
-    private let groupBar = UIScrollView()
-    private var groupBarHeightConstraint: NSLayoutConstraint!
-    private var collectionTopToGroupBar: NSLayoutConstraint!
-    private var collectionTopToView: NSLayoutConstraint!
-    private var needsScrollToTop = false
+    private let groupButton = UIButton(type: .system)
+    private lazy var groupBarItem = UIBarButtonItem(customView: groupButton)
     private var collectionView: UICollectionView!
     private let flowLayout = UICollectionViewFlowLayout()
     private let inspectorHost = UIView()
@@ -63,19 +59,17 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         search.searchBar.placeholder = String(localized: "Search servers")
         navigationItem.searchController = search
 
-        // Group filter strip
-        groupSegment.addTarget(self, action: #selector(groupChanged), for: .valueChanged)
-        groupSegment.translatesAutoresizingMaskIntoConstraints = false
-        groupBar.showsHorizontalScrollIndicator = false
-        groupBar.translatesAutoresizingMaskIntoConstraints = false
-        groupBar.addSubview(groupSegment)
-        NSLayoutConstraint.activate([
-            groupSegment.topAnchor.constraint(equalTo: groupBar.contentLayoutGuide.topAnchor, constant: 6),
-            groupSegment.bottomAnchor.constraint(equalTo: groupBar.contentLayoutGuide.bottomAnchor, constant: -6),
-            groupSegment.leadingAnchor.constraint(equalTo: groupBar.contentLayoutGuide.leadingAnchor, constant: RX.Space.s4),
-            groupSegment.trailingAnchor.constraint(equalTo: groupBar.contentLayoutGuide.trailingAnchor, constant: -RX.Space.s4),
-            groupSegment.heightAnchor.constraint(equalToConstant: 32),
-        ])
+        // Group filter: a menu button where Select used to be, titled with the
+        // current group. A segmented control in the bar would run out of room
+        // (and truncate names) once there are a few groups; a menu never does.
+        var groupConfig = UIButton.Configuration.plain()
+        groupConfig.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+        groupConfig.imagePlacement = .trailing
+        groupConfig.imagePadding = 4
+        groupConfig.titleLineBreakMode = .byClipping
+        groupButton.configuration = groupConfig
+        groupButton.showsMenuAsPrimaryAction = true
+        groupButton.accessibilityLabel = String(localized: "Group")
 
         flowLayout.minimumInteritemSpacing = RX.Space.s3
         flowLayout.minimumLineSpacing = RX.Space.s3
@@ -93,21 +87,14 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         inspectorHost.backgroundColor = .clear
         inspectorHost.translatesAutoresizingMaskIntoConstraints = false
         inspectorWidthConstraint = inspectorHost.widthAnchor.constraint(equalToConstant: 0)
-        groupBarHeightConstraint = groupBar.heightAnchor.constraint(equalToConstant: 0)
-        collectionTopToGroupBar = collectionView.topAnchor.constraint(equalTo: groupBar.bottomAnchor)
-        collectionTopToView = collectionView.topAnchor.constraint(equalTo: view.topAnchor)
 
-        view.addSubview(groupBar)
         view.addSubview(collectionView)
         view.addSubview(inspectorHost)
 
+        // The list fills the view and scrolls under the navigation and search
+        // bars, as Servers does, so its empty state centres at the same height.
         NSLayoutConstraint.activate([
-            groupBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            groupBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            groupBar.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
-            groupBarHeightConstraint,
-
-            collectionTopToGroupBar,
+            collectionView.topAnchor.constraint(equalTo: view.topAnchor),
             collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -135,10 +122,6 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if needsScrollToTop {
-            needsScrollToTop = false
-            collectionView.contentOffset = CGPoint(x: collectionView.contentOffset.x, y: -collectionView.adjustedContentInset.top)
-        }
         let w = collectionView.bounds.width
         if abs(w - lastLayoutWidth) > 0.5 {
             lastLayoutWidth = w
@@ -158,7 +141,10 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         HomeGroupFilterStore.shared.$selection
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reloadData() }
+            .sink { [weak self] _ in
+                self?.updateGroupButton()
+                self?.reloadData()
+            }
             .store(in: &cancellables)
 
         LiveStatusCenter.shared.$isEnabled
@@ -179,39 +165,40 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         guard !groups.isEmpty else {
             groupFilters = [.all]
-            setGroupBarVisible(false)
+            navigationItem.leftBarButtonItem = nil
             return
         }
         groupFilters = [.all] + groups.map { .group($0) }
-        groupSegment.removeAllSegments()
-        groupSegment.insertSegment(withTitle: String(localized: "All"), at: 0, animated: false)
-        for (i, g) in groups.enumerated() {
-            groupSegment.insertSegment(withTitle: g, at: i + 1, animated: false)
-        }
         let resolved = HomeGroupFilterStore.shared.selection.resolved(in: all)
         if resolved != HomeGroupFilterStore.shared.selection {
             HomeGroupFilterStore.shared.selection = resolved
         }
-        groupSegment.selectedSegmentIndex = groupFilters.firstIndex(of: resolved) ?? 0
-        setGroupBarVisible(true)
+        updateGroupButton()
+        if navigationItem.leftBarButtonItem !== groupBarItem {
+            navigationItem.leftBarButtonItem = groupBarItem
+        }
     }
 
-    /// Without groups the card list fills the whole view and scrolls under the
-    /// navigation and search bars, as Servers and Snippets do, so its empty
-    /// state centres at the same height as theirs. With groups it starts below
-    /// the group strip.
-    private func setGroupBarVisible(_ visible: Bool) {
-        groupBar.isHidden = !visible
-        groupBarHeightConstraint.constant = visible ? 44 : 0
-        let fillsView = collectionTopToView.isActive
-        guard fillsView == visible else { return }
-        let wasAtTop = collectionView.contentOffset.y <= -collectionView.adjustedContentInset.top + 0.5
-        collectionTopToGroupBar.isActive = false
-        collectionTopToView.isActive = false
-        (visible ? collectionTopToGroupBar : collectionTopToView).isActive = true
-        if wasAtTop {
-            needsScrollToTop = true
-            view.setNeedsLayout()
+    /// Titles the group button with the current group and rebuilds its menu,
+    /// the current one checked.
+    private func updateGroupButton() {
+        guard groupFilters.count > 1 else { return }
+        let current = HomeGroupFilterStore.shared.selection
+        let actions = groupFilters.map { filter in
+            UIAction(title: title(for: filter), state: filter == current ? .on : .off) { _ in
+                HomeGroupFilterStore.shared.selection = filter
+            }
+        }
+        groupButton.menu = UIMenu(options: .singleSelection, children: actions)
+        groupButton.configuration?.title = title(for: groupFilters.contains(current) ? current : .all)
+        groupButton.sizeToFit()
+    }
+
+    private func title(for filter: HomeGroupFilter) -> String {
+        switch filter {
+        case .all: String(localized: "All")
+        case let .group(name): name
+        case .ungrouped: String(localized: "Ungrouped")
         }
     }
 
@@ -252,12 +239,6 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         for cell in collectionView.visibleCells {
             (cell as? MobileStatusCardCell)?.rebindLiveSession()
         }
-    }
-
-    @objc private func groupChanged() {
-        let idx = groupSegment.selectedSegmentIndex
-        guard groupFilters.indices.contains(idx) else { return }
-        HomeGroupFilterStore.shared.selection = groupFilters[idx]
     }
 
     @objc private func newServerTapped() {

@@ -13,6 +13,9 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Changed
+- **Home's group filter on iOS and iPadOS is a menu at the top left.** The All / group strip above the cards is gone; a button where Select used to be shows the current group and opens a menu of All and every group, the current one checked. It appears only once a server has a group, and Home's cards now always fill the screen like Servers.
+
 ### Removed
 - **Removed the Select multi-select button on iOS and iPadOS.** Home and Servers keep a cleaner navigation bar without batch selection controls on mobile.
 
