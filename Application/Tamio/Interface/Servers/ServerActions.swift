@@ -46,14 +46,18 @@ enum ServerActions {
         let message = machines.count == 1
             ? String(localized: "Delete \(store.machineGroup[machines[0]].name)?")
             : String(localized: "Delete \(machines.count) servers?")
+        let informative = machines.count == 1
+            ? String(localized: "Port forwards through it stop working.")
+            : String(localized: "Port forwards through them stop working.")
         Dialogs.requiresConfirmation(
             message: message,
-            informative: String(localized: "Port forwards through it stop working."),
+            informative: informative,
             confirmTitle: String(localized: "Delete"),
             destructive: true
         ) { confirmed in
             guard confirmed else { return }
             for machine in machines {
+                AppRouter.shared.closeAll(.server(machine))
                 if let session = MonitorCenter.shared.session(for: machine) {
                     MonitorCenter.shared.end(session.id)
                 }

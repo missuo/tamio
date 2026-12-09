@@ -28,7 +28,9 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
     private let groupStrip = RXTabStrip<HomeGroupFilter>()
     private var searchText = ""
     private var machines: [RDMachine] = []
-    private var selectedMachineID: RDMachine.ID?
+    private var selectedMachineIDs: Set<RDMachine.ID> = []
+    private var selectionAnchorID: RDMachine.ID?
+    private var inspectorMachineID: RDMachine.ID?
 
     private var cancellables = Set<AnyCancellable>()
     nonisolated(unsafe) private var keyMonitor: Any?
@@ -93,6 +95,9 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
         collectionView.backgroundColors = [.clear]
         collectionView.dataSource = self
         collectionView.delegate = self
+        collectionView.onBackgroundClick = { [weak self] in
+            self?.clearSelection()
+        }
         collectionView.register(StatusCardItem.self, forItemWithIdentifier: Self.itemID)
 
         scrollView.documentView = collectionView
@@ -201,8 +206,14 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
         let filter = HomeGroupFilterStore.shared.selection.resolved(in: store.machineGroup.machines)
         machines = filter.machines(in: store, search: searchText)
 
-        if let sel = selectedMachineID, !store.machineGroup.machines.contains(where: { $0.id == sel }) {
-            setSelectedMachine(nil)
+        let visibleIDs = Set(machines.map(\.id))
+        let pruned = selectedMachineIDs.intersection(visibleIDs)
+        if pruned != selectedMachineIDs {
+            selectedMachineIDs = pruned
+            if let anchor = selectionAnchorID, !visibleIDs.contains(anchor) {
+                selectionAnchorID = nil
+            }
+            syncSelectionUI()
         }
 
         emptyView?.removeFromSuperview()
@@ -272,22 +283,58 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
 
     // MARK: - Selection & Inspector
 
-    private func setSelectedMachine(_ id: RDMachine.ID?) {
-        let old = selectedMachineID
-        selectedMachineID = id
+    private var orderedSelectedMachineIDs: [RDMachine.ID] {
+        machines.map(\.id).filter { selectedMachineIDs.contains($0) }
+    }
 
+    private func handleCardSelection(_ id: RDMachine.ID, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            if selectedMachineIDs.contains(id) {
+                selectedMachineIDs.remove(id)
+            } else {
+                selectedMachineIDs.insert(id)
+            }
+            selectionAnchorID = id
+        } else if modifiers.contains(.shift) {
+            let anchor = selectionAnchorID ?? selectedMachineIDs.first ?? id
+            let ordered = machines.map(\.id)
+            if let a = ordered.firstIndex(of: anchor), let b = ordered.firstIndex(of: id) {
+                selectedMachineIDs = Set(ordered[min(a, b) ... max(a, b)])
+            } else {
+                selectedMachineIDs = [id]
+            }
+            selectionAnchorID = anchor
+        } else {
+            selectedMachineIDs = [id]
+            selectionAnchorID = id
+        }
+        syncSelectionUI()
+    }
+
+    private func clearSelection() {
+        guard !selectedMachineIDs.isEmpty || inspectorController != nil else { return }
+        selectedMachineIDs.removeAll()
+        selectionAnchorID = nil
+        syncSelectionUI()
+    }
+
+    private func syncSelectionUI() {
         for item in collectionView.visibleItems() {
-            if let card = item as? StatusCardItem {
-                card.setSelected(card.machineID == id)
+            if let card = item as? StatusCardItem, let id = card.machineID {
+                card.setSelected(selectedMachineIDs.contains(id))
             }
         }
 
-        if let id {
+        let targetInspectorID: RDMachine.ID? = selectedMachineIDs.count == 1 ? selectedMachineIDs.first : nil
+        let old = inspectorMachineID
+        inspectorMachineID = targetInspectorID
+
+        if let id = targetInspectorID {
             if let existing = inspectorController {
                 if old != id { existing.setMachine(id) }
             } else {
                 let inspector = ServerInspectorViewController(machine: id) { [weak self] in
-                    self?.setSelectedMachine(nil)
+                    self?.clearSelection()
                 }
                 addChild(inspector)
                 let iv = inspector.view
@@ -339,8 +386,23 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
     private func installEscapeMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53, let self, self.selectedMachineID != nil, AppRouter.shared.serverEditor == nil {
-                self.setSelectedMachine(nil)
+            guard let self,
+                  AppRouter.shared.serverEditor == nil,
+                  !(self.view.window?.firstResponder is NSTextView)
+            else { return event }
+
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.keyCode == 53, !self.selectedMachineIDs.isEmpty {
+                self.clearSelection()
+                return nil
+            }
+            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a", !self.machines.isEmpty {
+                self.selectedMachineIDs = Set(self.machines.map(\.id))
+                self.syncSelectionUI()
+                return nil
+            }
+            if event.keyCode == 51, flags == .command || flags.isEmpty, !self.selectedMachineIDs.isEmpty {
+                ServerActions.delete(self.orderedSelectedMachineIDs)
                 return nil
             }
             return event
@@ -364,9 +426,25 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
         item.configure(
             machine: machine,
             redacted: TamioStore.shared.machineRedacted == .all,
-            selected: machine.id == selectedMachineID,
-            onSelect: { [weak self] in self?.setSelectedMachine(machine.id) },
-            onDoubleClick: { ServerTool.terminal.show(machine.id) }
+            selected: selectedMachineIDs.contains(machine.id),
+            onSelect: { [weak self] modifiers in
+                self?.handleCardSelection(machine.id, modifiers: modifiers)
+            },
+            onDoubleClick: { ServerTool.terminal.show(machine.id) },
+            onContextMenu: { [weak self] in
+                guard let self else { return ServerMenuBuilder.menu(for: machine.id, includesTools: true) }
+                if self.selectedMachineIDs.contains(machine.id), self.selectedMachineIDs.count > 1 {
+                    return ServerMenuBuilder.multiMenu(for: self.orderedSelectedMachineIDs) { [weak self] in
+                        self?.clearSelection()
+                    }
+                }
+                if self.selectedMachineIDs.count > 1 {
+                    self.selectedMachineIDs = [machine.id]
+                    self.selectionAnchorID = machine.id
+                    self.syncSelectionUI()
+                }
+                return ServerMenuBuilder.menu(for: machine.id, includesTools: true)
+            }
         )
         return item
     }
@@ -397,8 +475,9 @@ private final class StatusCardItem: NSCollectionViewItem {
         machine: RDMachine,
         redacted: Bool,
         selected: Bool,
-        onSelect: @escaping () -> Void,
-        onDoubleClick: @escaping () -> Void
+        onSelect: @escaping (NSEvent.ModifierFlags) -> Void,
+        onDoubleClick: @escaping () -> Void,
+        onContextMenu: @escaping () -> NSMenu
     ) {
         machineID = machine.id
         card.configureHeader(machine: machine, redacted: redacted)
@@ -407,7 +486,7 @@ private final class StatusCardItem: NSCollectionViewItem {
         card.onDoubleClick = onDoubleClick
         card.onOpenTerminal = { ServerTool.terminal.show(machine.id) }
         card.onMoreMenu = { ServerMenuBuilder.menu(for: machine.id, includesTools: false) }
-        card.onContextMenu = { ServerMenuBuilder.menu(for: machine.id, includesTools: true) }
+        card.onContextMenu = onContextMenu
         card.onEdit = { ServerActions.edit(machine.id) }
         rebindLiveSession()
     }
@@ -437,7 +516,7 @@ private final class StatusCardItem: NSCollectionViewItem {
 
 @MainActor
 private final class StatusCardContentView: RXCardView {
-    var onSelect: (() -> Void)?
+    var onSelect: ((NSEvent.ModifierFlags) -> Void)?
     var onDoubleClick: (() -> Void)?
     var onOpenTerminal: (() -> Void)?
     var onMoreMenu: (() -> NSMenu)?
@@ -717,8 +796,8 @@ private final class StatusCardContentView: RXCardView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onSelect?()
-        if event.clickCount == 2 {
+        onSelect?(event.modifierFlags)
+        if event.clickCount == 2, !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.shift) {
             onDoubleClick?()
         }
     }
@@ -732,8 +811,17 @@ private final class StatusCardContentView: RXCardView {
 /// invalidates per-card tracking regions.
 @MainActor
 private final class HoverTrackingCollectionView: NSCollectionView {
+    var onBackgroundClick: (() -> Void)?
     private var tracking: NSTrackingArea?
     private weak var hoveredCard: StatusCardContentView?
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if indexPathForItem(at: pt) == nil {
+            onBackgroundClick?()
+        }
+        super.mouseDown(with: event)
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

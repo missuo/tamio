@@ -50,12 +50,20 @@ final class SidebarViewController: NSViewController {
     private let snippetsBadge = SidebarItemRowView.BadgeRef()
     private let portForwardBadge = SidebarItemRowView.BadgeRef()
 
+    private enum SessionRowKey: Hashable {
+        case owner(SessionOwner)
+        case terminal(UUID)
+    }
+
     // Dynamic session section
     private let sessionsHeader = SidebarSectionHeaderView(String(localized: "Sessions"))
     private let sessionsStack = NSStackView()
     private var ownerRows: [SessionOwner: SidebarItemRowView] = [:]
     private var terminalRows: [UUID: SidebarItemRowView] = [:]
     private var terminalTitleCancellables: [UUID: AnyCancellable] = [:]
+    private var sessionOrder: [SessionRowKey] = []
+    private var multiSelectedSessions: Set<SessionRowKey> = []
+    private var selectionAnchor: SessionRowKey?
 
     // Footer notices + Settings
     private let keyNotice = SidebarKeyNoticeView()
@@ -180,7 +188,8 @@ final class SidebarViewController: NSViewController {
     ) -> SidebarItemRowView {
         let row = SidebarItemRowView(metrics: metrics)
         row.configurePlace(title: title, systemImage: icon, badgeRef: badgeRef)
-        row.onClick = {
+        row.onClick = { [weak self] _ in
+            self?.clearMultiSelection()
             AppRouter.shared.route = route
         }
         placeRows[route] = row
@@ -260,16 +269,34 @@ final class SidebarViewController: NSViewController {
         ownerRows.removeAll()
         terminalRows.removeAll()
         terminalTitleCancellables.removeAll()
+        sessionOrder.removeAll()
 
         let redacted = TamioStore.shared.machineRedacted == .all
         for owner in owners {
             let tools = openTools(for: owner)
             let title = ownerDisplayTitle(owner)
+            let ownerKey = SessionRowKey.owner(owner)
+            sessionOrder.append(ownerKey)
+
             let row = SidebarItemRowView(metrics: metrics)
             row.configureOwner(title: title, tools: caseIsServer(owner) ? tools : [], redacted: redacted)
             row.toolTip = String(localized: "\(title) · \(tools.map(\.title).joined(separator: ", ")) open")
-            row.onClick = { AppRouter.shared.show(owner) }
-            row.menuProvider = { [weak self] in self?.buildOwnerMenu(owner, title: title) }
+            row.onClick = { [weak self] modifiers in
+                self?.handleSessionClick(ownerKey, modifiers: modifiers) {
+                    AppRouter.shared.show(owner)
+                }
+            }
+            row.onClose = { [weak self] in
+                self?.closeOwner(owner, title: title)
+            }
+            row.menuProvider = { [weak self] in
+                guard let self else { return nil }
+                if self.multiSelectedSessions.contains(ownerKey), self.multiSelectedSessions.count > 1 {
+                    return self.buildMultiSessionMenu()
+                }
+                self.clearMultiSelection()
+                return self.buildOwnerMenu(owner, title: title)
+            }
             sessionsStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: sessionsStack.widthAnchor).isActive = true
             ownerRows[owner] = row
@@ -277,11 +304,28 @@ final class SidebarViewController: NSViewController {
             let terms = router.terminals(of: owner)
             if terms.count > 1 {
                 for ctx in terms {
+                    let termKey = SessionRowKey.terminal(ctx.id)
+                    sessionOrder.append(termKey)
+
                     let tRow = SidebarItemRowView(metrics: metrics)
                     tRow.configureTerminal(title: ctx.sidebarTitle, closed: ctx.closed)
                     tRow.toolTip = ctx.navigationSubtitle.isEmpty ? ctx.sidebarTitle : ctx.navigationSubtitle
-                    tRow.onClick = { AppRouter.shared.route = .terminal(ctx.id) }
-                    tRow.menuProvider = { [weak self] in self?.buildTerminalMenu(ctx) }
+                    tRow.onClick = { [weak self] modifiers in
+                        self?.handleSessionClick(termKey, modifiers: modifiers) {
+                            AppRouter.shared.route = .terminal(ctx.id)
+                        }
+                    }
+                    tRow.onClose = {
+                        TerminalSessionActions.close(ctx)
+                    }
+                    tRow.menuProvider = { [weak self] in
+                        guard let self else { return nil }
+                        if self.multiSelectedSessions.contains(termKey), self.multiSelectedSessions.count > 1 {
+                            return self.buildMultiSessionMenu()
+                        }
+                        self.clearMultiSelection()
+                        return self.buildTerminalMenu(ctx)
+                    }
                     sessionsStack.addArrangedSubview(tRow)
                     tRow.widthAnchor.constraint(equalTo: sessionsStack.widthAnchor).isActive = true
                     terminalRows[ctx.id] = tRow
@@ -296,6 +340,155 @@ final class SidebarViewController: NSViewController {
                 }
             }
         }
+
+        // Drop selections for sessions that have closed.
+        let validKeys = Set(sessionOrder)
+        multiSelectedSessions.formIntersection(validKeys)
+        if let anchor = selectionAnchor, !validKeys.contains(anchor) {
+            selectionAnchor = nil
+        }
+        refreshSelection()
+    }
+
+    private func activeSessionKey() -> SessionRowKey? {
+        let router = AppRouter.shared
+        let route = router.route
+        if case let .terminal(id) = route, let owner = router.owner(of: route), router.terminals(of: owner).count > 1 {
+            return .terminal(id)
+        } else if route.isSession, let owner = router.owner(of: route) {
+            return .owner(owner)
+        }
+        return nil
+    }
+
+    private func handleSessionClick(_ key: SessionRowKey, modifiers: NSEvent.ModifierFlags, navigate: () -> Void) {
+        if modifiers.contains(.command) {
+            if multiSelectedSessions.isEmpty, let active = activeSessionKey(), active != key {
+                multiSelectedSessions.insert(active)
+            }
+            if multiSelectedSessions.contains(key) {
+                multiSelectedSessions.remove(key)
+            } else {
+                multiSelectedSessions.insert(key)
+            }
+            selectionAnchor = key
+            refreshSelection()
+        } else if modifiers.contains(.shift) {
+            let anchor = selectionAnchor ?? activeSessionKey() ?? key
+            if let a = sessionOrder.firstIndex(of: anchor), let b = sessionOrder.firstIndex(of: key) {
+                let range = min(a, b) ... max(a, b)
+                multiSelectedSessions = Set(sessionOrder[range])
+            } else {
+                multiSelectedSessions = [key]
+            }
+            selectionAnchor = anchor
+            refreshSelection()
+        } else {
+            clearMultiSelection()
+            selectionAnchor = key
+            navigate()
+        }
+    }
+
+    private func clearMultiSelection() {
+        guard !multiSelectedSessions.isEmpty else { return }
+        multiSelectedSessions.removeAll()
+        refreshSelection()
+    }
+
+    private func closeOwner(_ owner: SessionOwner, title: String) {
+        let routes = AppRouter.shared.routes(of: owner)
+        guard !routes.isEmpty else { return }
+        if routes.count == 1 {
+            switch routes[0] {
+            case let .terminal(id):
+                if let ctx = TerminalManager.shared.sessionContexts.first(where: { $0.id == id }) {
+                    TerminalSessionActions.close(ctx)
+                }
+            case let .transfer(id):
+                if let ctx = FileTransferManager.shared.transfers.first(where: { $0.id == id }) {
+                    FileTransferSessionActions.close(ctx)
+                }
+            case let .monitor(id):
+                MonitorCenter.shared.end(id)
+            default:
+                break
+            }
+            return
+        }
+
+        let hasLiveTerminal = AppRouter.shared.terminals(of: owner).contains { !$0.closed }
+        if hasLiveTerminal, !TamioStore.shared.disableConformation {
+            Dialogs.requiresConfirmation(
+                message: String(localized: "Close everything open on \(title)?"),
+                confirmTitle: String(localized: "Close All"),
+                destructive: true
+            ) { confirmed in
+                if confirmed { AppRouter.shared.closeAll(owner) }
+            }
+        } else {
+            AppRouter.shared.closeAll(owner)
+        }
+    }
+
+    private func closeSelectedSessions() {
+        let targets = sessionOrder.filter { multiSelectedSessions.contains($0) }
+        guard !targets.isEmpty else { return }
+
+        var ownersToClose: [SessionOwner] = []
+        var terminalsToClose: [TerminalManager.Context] = []
+        var hasLiveTerminal = false
+
+        for key in targets {
+            switch key {
+            case let .owner(owner):
+                ownersToClose.append(owner)
+                if AppRouter.shared.terminals(of: owner).contains(where: { !$0.closed }) {
+                    hasLiveTerminal = true
+                }
+            case let .terminal(id):
+                if let ctx = TerminalManager.shared.sessionContexts.first(where: { $0.id == id }) {
+                    terminalsToClose.append(ctx)
+                    if !ctx.closed { hasLiveTerminal = true }
+                }
+            }
+        }
+
+        let performClose: @MainActor () -> Void = { [weak self] in
+            for owner in ownersToClose {
+                AppRouter.shared.closeAll(owner)
+            }
+            for ctx in terminalsToClose {
+                TerminalManager.shared.closeSession(withContextID: ctx.id)
+            }
+            self?.clearMultiSelection()
+        }
+
+        if hasLiveTerminal, !TamioStore.shared.disableConformation {
+            Dialogs.requiresConfirmation(
+                message: String(localized: "Close \(targets.count) sessions?"),
+                informative: String(localized: "Open terminal connections will be closed."),
+                confirmTitle: String(localized: "Close Sessions"),
+                destructive: true
+            ) { confirmed in
+                if confirmed { performClose() }
+            }
+        } else {
+            performClose()
+        }
+    }
+
+    private func buildMultiSessionMenu() -> NSMenu {
+        let count = multiSelectedSessions.count
+        let menu = NSMenu()
+        menu.addItem(RXMenuItem(title: String(localized: "Close \(count) Sessions"), systemImage: "xmark", destructive: true) { [weak self] in
+            self?.closeSelectedSessions()
+        })
+        menu.addItem(.separator())
+        menu.addItem(RXMenuItem(title: String(localized: "Deselect All")) { [weak self] in
+            self?.clearMultiSelection()
+        })
+        return menu
     }
 
     private func refreshSelection() {
@@ -313,9 +506,18 @@ final class SidebarViewController: NSViewController {
             selectedPlace = route
         }
 
-        for (r, row) in placeRows { row.isSelectedRow = (r == selectedPlace) }
-        for (o, row) in ownerRows { row.isSelectedRow = (o == selectedOwner) }
-        for (id, row) in terminalRows { row.isSelectedRow = (id == selectedTerminal) }
+        for (r, row) in placeRows {
+            row.isSelectedRow = (r == selectedPlace)
+            row.isMultiSelected = false
+        }
+        for (o, row) in ownerRows {
+            row.isSelectedRow = (o == selectedOwner)
+            row.isMultiSelected = multiSelectedSessions.contains(.owner(o))
+        }
+        for (id, row) in terminalRows {
+            row.isSelectedRow = (id == selectedTerminal)
+            row.isMultiSelected = multiSelectedSessions.contains(.terminal(id))
+        }
     }
 
     private func caseIsServer(_ owner: SessionOwner) -> Bool {
@@ -434,10 +636,18 @@ private final class SidebarItemRowView: NSControl {
 
     enum Mode { case place, owner, terminal }
 
-    var onClick: (() -> Void)?
+    var onClick: ((NSEvent.ModifierFlags) -> Void)?
+    var onClose: (() -> Void)? {
+        didSet { updateTrackingAreas(); updateHoverChrome() }
+    }
+
     var menuProvider: (() -> NSMenu?)?
     var isSelectedRow: Bool = false {
         didSet { if oldValue != isSelectedRow { updateStyle() } }
+    }
+
+    var isMultiSelected: Bool = false {
+        didSet { if oldValue != isMultiSelected { updateStyle() } }
     }
 
     private let metrics: SidebarMetrics
@@ -448,8 +658,12 @@ private final class SidebarItemRowView: NSControl {
     private let redactableTitle = RXRedactableLabel("")
     private let badgeLabel = NSTextField.rxLabel("", font: .systemFont(ofSize: 11), color: NSColor.labelColor.withAlphaComponent(0.4))
     private let toolsStack = NSStackView()
+    private let closeButton = SidebarCloseButton()
     private var badgeCount = 0
     private var terminalClosed = false
+    private var hasTools = false
+    private var isHovered = false
+    private var tracking: NSTrackingArea?
 
     init(metrics: SidebarMetrics) {
         self.metrics = metrics
@@ -466,12 +680,17 @@ private final class SidebarItemRowView: NSControl {
         toolsStack.orientation = .horizontal
         toolsStack.spacing = 3
 
+        closeButton.isHidden = true
+        closeButton.toolTip = String(localized: "Close Session")
+        closeButton.onAction = { [weak self] in self?.onClose?() }
+
         addSubview(iconView)
         addSubview(dotView)
         addSubview(titleLabel)
         addSubview(redactableTitle)
         addSubview(badgeLabel)
         addSubview(toolsStack)
+        addSubview(closeButton)
         setAccessibilityRole(.button)
     }
 
@@ -525,7 +744,8 @@ private final class SidebarItemRowView: NSControl {
             ])
             toolsStack.addArrangedSubview(iv)
         }
-        toolsStack.isHidden = tools.isEmpty
+        hasTools = !tools.isEmpty
+        updateHoverChrome()
         needsLayout = true
     }
 
@@ -569,26 +789,87 @@ private final class SidebarItemRowView: NSControl {
             titleLabel.frame = NSRect(x: metrics.titleLeading, y: (h - ts.height) / 2, width: titleW, height: ceil(ts.height))
 
         case .owner:
-            let toolsW: CGFloat = toolsStack.isHidden ? 0 : ceil(toolsStack.fittingSize.width) + 14
-            if !toolsStack.isHidden {
+            let showClose = !closeButton.isHidden
+            let trailingW: CGFloat
+            if showClose {
+                closeButton.frame = NSRect(x: bounds.width - 8 - 18, y: (h - 18) / 2, width: 18, height: 18)
+                trailingW = 30
+            } else if !toolsStack.isHidden {
                 let ts = toolsStack.fittingSize
                 toolsStack.frame = NSRect(x: bounds.width - 10 - ceil(ts.width), y: (h - ts.height) / 2, width: ceil(ts.width), height: ceil(ts.height))
+                trailingW = ceil(ts.width) + 14
+            } else {
+                trailingW = 0
             }
             let lh = ceil(redactableTitle.intrinsicContentSize.height)
-            let titleW = max(10, bounds.width - metrics.nameLeading - toolsW - 4)
+            let titleW = max(10, bounds.width - metrics.nameLeading - trailingW - 4)
             redactableTitle.frame = NSRect(x: metrics.nameLeading, y: (h - lh) / 2, width: titleW, height: lh)
 
         case .terminal:
             let x = metrics.nameLeading + RX.Space.s3
             dotView.frame = NSRect(x: x, y: (h - 6) / 2, width: 6, height: 6)
+            let showClose = !closeButton.isHidden
+            let trailingW: CGFloat = showClose ? 28 : 8
+            if showClose {
+                closeButton.frame = NSRect(x: bounds.width - 8 - 18, y: (h - 18) / 2, width: 18, height: 18)
+            }
             let ts = titleLabel.intrinsicContentSize
             let titleX = x + 12
-            titleLabel.frame = NSRect(x: titleX, y: (h - ts.height) / 2, width: max(10, bounds.width - titleX - 8), height: ceil(ts.height))
+            titleLabel.frame = NSRect(x: titleX, y: (h - ts.height) / 2, width: max(10, bounds.width - titleX - trailingW), height: ceil(ts.height))
         }
     }
 
-    override func mouseDown(with _: NSEvent) {
-        onClick?()
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking {
+            removeTrackingArea(tracking)
+            self.tracking = nil
+        }
+        guard onClose != nil else { return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        tracking = area
+        if let window {
+            let pt = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let inside = bounds.contains(pt)
+            if inside != isHovered {
+                isHovered = inside
+                updateHoverChrome()
+                updateStyle()
+            }
+        }
+    }
+
+    override func mouseEntered(with _: NSEvent) {
+        guard !isHovered else { return }
+        isHovered = true
+        updateHoverChrome()
+        updateStyle()
+    }
+
+    override func mouseExited(with _: NSEvent) {
+        guard isHovered else { return }
+        isHovered = false
+        updateHoverChrome()
+        updateStyle()
+    }
+
+    private func updateHoverChrome() {
+        let showClose = isHovered && onClose != nil
+        closeButton.isHidden = !showClose
+        if mode == .owner {
+            toolsStack.isHidden = showClose || !hasTools
+        }
+        needsLayout = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?(event.modifierFlags)
     }
 
     override func menu(for _: NSEvent) -> NSMenu? {
@@ -601,21 +882,93 @@ private final class SidebarItemRowView: NSControl {
     }
 
     private func updateStyle() {
-        let weight: NSFont.Weight = isSelectedRow ? .semibold : .regular
+        let highlighted = isSelectedRow || isMultiSelected
+        let weight: NSFont.Weight = highlighted ? .semibold : .regular
         let fontSize = (mode == .terminal) ? (metrics.fontSize - 1) : metrics.fontSize
         titleLabel.font = NSFont.systemFont(ofSize: fontSize, weight: weight)
         redactableTitle.label.font = NSFont.systemFont(ofSize: fontSize, weight: weight)
         badgeLabel.font = NSFont.systemFont(ofSize: 11, weight: weight)
 
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = isSelectedRow
-                ? NSColor.labelColor.withAlphaComponent(0.155).cgColor
-                : NSColor.clear.cgColor
-            iconView.contentTintColor = NSColor.labelColor.withAlphaComponent(isSelectedRow ? 1 : 0.8)
+            if isMultiSelected {
+                layer?.backgroundColor = NSColor.rxAccent.withAlphaComponent(0.16).cgColor
+                layer?.borderColor = NSColor.rxAccent.withAlphaComponent(0.55).cgColor
+                layer?.borderWidth = 1
+            } else if isSelectedRow {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.155).cgColor
+                layer?.borderColor = nil
+                layer?.borderWidth = 0
+            } else if isHovered, onClose != nil {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+                layer?.borderColor = nil
+                layer?.borderWidth = 0
+            } else {
+                layer?.backgroundColor = NSColor.clear.cgColor
+                layer?.borderColor = nil
+                layer?.borderWidth = 0
+            }
+            iconView.contentTintColor = NSColor.labelColor.withAlphaComponent(highlighted ? 1 : 0.8)
             titleLabel.textColor = .labelColor
             redactableTitle.label.textColor = .labelColor
-            badgeLabel.textColor = NSColor.labelColor.withAlphaComponent(isSelectedRow ? 0.5 : 0.4)
+            badgeLabel.textColor = NSColor.labelColor.withAlphaComponent(highlighted ? 0.5 : 0.4)
             dotView.layer?.backgroundColor = (terminalClosed ? NSColor.rxInkTertiary : NSColor.rxSuccess).cgColor
+        }
+    }
+}
+
+/// Compact hover close button (`×`) inside sidebar session rows.
+private final class SidebarCloseButton: NSButton {
+    var onAction: (() -> Void)?
+    private var isHovered = false
+    private var tracking: NSTrackingArea?
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 18, height: 18))
+        isBordered = false
+        title = ""
+        image = RXIcon.nsImage("xmark", pointSize: 9.5, weight: .semibold)
+        imagePosition = .imageOnly
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        target = self
+        action = #selector(clicked)
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { nil }
+
+    @objc private func clicked() {
+        onAction?()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with _: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with _: NSEvent) {
+        isHovered = false
+        updateAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            contentTintColor = isHovered ? .labelColor : .secondaryLabelColor
+            layer?.backgroundColor = isHovered ? NSColor.labelColor.withAlphaComponent(0.14).cgColor : NSColor.clear.cgColor
         }
     }
 }

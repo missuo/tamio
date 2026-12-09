@@ -177,6 +177,7 @@ final class ServersViewController: NSViewController, TamioPageController, NSTabl
         tableView.style = .plain
         tableView.selectionHighlightStyle = .regular
         tableView.allowsEmptySelection = true
+        tableView.allowsMultipleSelection = true
         tableView.usesAlternatingRowBackgroundColors = false
         tableView.dataSource = self
         tableView.delegate = self
@@ -378,18 +379,32 @@ final class ServersViewController: NSViewController, TamioPageController, NSTabl
         ServerTool.terminal.show(machines[row].id)
     }
 
+    private func selectedMachineIDs() -> [RDMachine.ID] {
+        tableView.selectedRowIndexes.compactMap { row in
+            machines.indices.contains(row) ? machines[row].id : nil
+        }
+    }
+
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
-                  event.modifierFlags.contains(.command),
-                  event.keyCode == 51,
-                  self.tableView.selectedRow >= 0,
-                  self.machines.indices.contains(self.tableView.selectedRow),
+                  AppRouter.shared.serverEditor == nil,
                   !(self.view.window?.firstResponder is NSTextView)
             else { return event }
-            ServerActions.delete([self.machines[self.tableView.selectedRow].id])
-            return nil
+
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a", !self.machines.isEmpty {
+                self.tableView.selectAll(nil)
+                return nil
+            }
+            if event.keyCode == 51, flags == .command || flags.isEmpty {
+                let ids = self.selectedMachineIDs()
+                guard !ids.isEmpty else { return event }
+                ServerActions.delete(ids)
+                return nil
+            }
+            return event
         }
     }
 
@@ -523,7 +538,17 @@ extension ServersViewController: NSMenuDelegate {
         menu.removeAllItems()
         let row = tableView.clickedRow
         guard machines.indices.contains(row) else { return }
-        let built = ServerMenuBuilder.menu(for: machines[row].id, includesTools: true)
+
+        let built: NSMenu
+        if tableView.selectedRowIndexes.contains(row), tableView.selectedRowIndexes.count > 1 {
+            let ids = selectedMachineIDs()
+            built = ServerMenuBuilder.multiMenu(for: ids) { [weak self] in
+                self?.tableView.deselectAll(nil)
+            }
+        } else {
+            tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            built = ServerMenuBuilder.menu(for: machines[row].id, includesTools: true)
+        }
         for item in built.items {
             built.removeItem(item)
             menu.addItem(item)

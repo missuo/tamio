@@ -61,6 +61,39 @@ enum ServerMenuBuilder {
 
         return menu
     }
+
+    static func multiMenu(for machines: [RDMachine.ID], onClearSelection: (() -> Void)? = nil) -> NSMenu {
+        let menu = NSMenu()
+        let count = machines.count
+
+        menu.addItem(RXMenuItem(title: String(localized: "Open Terminal (\(count))"), systemImage: ServerTool.terminal.systemImage) {
+            for id in machines {
+                ServerTool.terminal.show(id)
+            }
+        })
+        menu.addItem(RXMenuItem(title: String(localized: "Copy Addresses (\(count))"), systemImage: "doc.on.doc") {
+            let store = TamioStore.shared
+            let addresses = machines.map { store.machineGroup[$0].remoteAddress }.filter { !$0.isEmpty }
+            if !addresses.isEmpty {
+                Dialogs.sendPasteboard(str: addresses.joined(separator: "\n"))
+            }
+        })
+
+        menu.addItem(.separator())
+
+        menu.addItem(RXMenuItem(title: String(localized: "Delete \(count) Servers…"), systemImage: "trash", destructive: true) {
+            ServerActions.delete(machines)
+        })
+
+        if let onClearSelection {
+            menu.addItem(.separator())
+            menu.addItem(RXMenuItem(title: String(localized: "Deselect All")) {
+                onClearSelection()
+            })
+        }
+
+        return menu
+    }
 }
 
 /// Native AppKit Terminal · Files · Monitor tab strip for session page toolbars.
