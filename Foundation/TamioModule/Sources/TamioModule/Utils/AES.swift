@@ -76,7 +76,7 @@ public struct AES: Sendable {
                        kCFAllocatorDefault,
                        0
                    )
-                   .takeUnretainedValue() as? String
+                   .takeRetainedValue() as? String
                )
             {
                 keyBuilder = serialNumber

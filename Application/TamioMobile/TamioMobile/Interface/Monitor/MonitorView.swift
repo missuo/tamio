@@ -30,8 +30,11 @@ final class MonitorViewController: UIViewController {
     private let placeholderCard = RXUICardView()
     private let placeholderLabel = UILabel.rxLabel("", font: .rxBody, color: .rxInkSecondary, lines: 0)
 
-    // Dashboard cards
+    // Dashboard cards (switches 2-column on wide iPad <-> 1-column on iPhone)
     private let dashboardStack = UIStackView()
+    private let leftColumn = UIStackView()
+    private let rightColumn = UIStackView()
+    private var isTwoColumn = false
     private let cpuTitle = UILabel.rxLabel("0%", font: .rxMetricXL, color: .rxInk)
     private let cpuChart = RXUILineChartView(height: 110)
     private let coreGrid = RXUICoreGridView()
@@ -47,6 +50,7 @@ final class MonitorViewController: UIViewController {
 
     private let disksCard = RXUICardView()
     private let disksStack = UIStackView()
+    private var diskRows: [(mount: String, label: UILabel, bar: RXUIUsageBarView)] = []
 
     init(session: MonitorSession) {
         self.session = session
@@ -129,36 +133,57 @@ final class MonitorViewController: UIViewController {
         placeholderLabel.rxPinEdges(to: placeholderCard, insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
         stack.addArrangedSubview(placeholderCard)
 
-        // Dashboard
+        // Dashboard (adaptive 2-col on wide iPad, 1-col on iPhone)
+        leftColumn.axis = .vertical
+        leftColumn.spacing = RX.Space.s4
+        rightColumn.axis = .vertical
+        rightColumn.spacing = RX.Space.s4
+
         dashboardStack.axis = .vertical
         dashboardStack.spacing = RX.Space.s4
+        dashboardStack.alignment = .fill
+        dashboardStack.distribution = .fill
 
         // CPU
         cpuChart.fixedMax = 100
         let cpuCard = makeCard(title: "CPU", views: [cpuTitle, cpuChart, coreGrid])
-        dashboardStack.addArrangedSubview(cpuCard)
+        leftColumn.addArrangedSubview(cpuCard)
 
         // Memory
         let memCard = makeCard(title: String(localized: "Memory"), views: [memTitle, memSplit, memDetail])
-        dashboardStack.addArrangedSubview(memCard)
+        leftColumn.addArrangedSubview(memCard)
 
         // Load
         let loadCard = makeCard(title: String(localized: "Load"), views: [loadRings])
-        dashboardStack.addArrangedSubview(loadCard)
+        leftColumn.addArrangedSubview(loadCard)
 
         // Network
         netChart.formatY = { RXFormat.rateString($0) }
         let netCard = makeCard(title: String(localized: "Network"), views: [netLabel, netChart])
-        dashboardStack.addArrangedSubview(netCard)
+        rightColumn.addArrangedSubview(netCard)
 
         // Disks
         disksStack.axis = .vertical
         disksStack.spacing = 8
+        disksStack.addArrangedSubview(UILabel.rxCapsLabel(String(localized: "Disks")))
         disksCard.addSubview(disksStack)
         disksStack.rxPinEdges(to: disksCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
-        dashboardStack.addArrangedSubview(disksCard)
+        rightColumn.addArrangedSubview(disksCard)
 
+        dashboardStack.addArrangedSubview(leftColumn)
+        dashboardStack.addArrangedSubview(rightColumn)
         stack.addArrangedSubview(dashboardStack)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let shouldBeTwo = scroll.bounds.width >= 680
+        if shouldBeTwo != isTwoColumn {
+            isTwoColumn = shouldBeTwo
+            dashboardStack.axis = shouldBeTwo ? .horizontal : .vertical
+            dashboardStack.distribution = shouldBeTwo ? .fillEqually : .fill
+            dashboardStack.alignment = shouldBeTwo ? .top : .fill
+        }
     }
 
     private func factCol(_ title: String, _ value: UIView) -> UIStackView {
@@ -227,20 +252,29 @@ final class MonitorViewController: UIViewController {
             .init(values: session.history.transmit.map { Double($0) }, stroke: .rxSeries2, fill: .rxSeries2Fill),
         ]
 
-        // Disks
-        for v in disksStack.arrangedSubviews {
-            disksStack.removeArrangedSubview(v)
-            v.removeFromSuperview()
-        }
-        disksStack.addArrangedSubview(UILabel.rxCapsLabel(String(localized: "Disks")))
+        // Disks (update in-place when mounts are unchanged to avoid subview churn)
         let disks = st.fileSystem.elements.filter { !$0.size.isEmpty }
         disksCard.isHidden = disks.isEmpty
-        for fs in disks {
-            let lbl = UILabel.rxLabel("\(fs.mountPoint)  (\(fs.used) / \(fs.size) · \(fs.percent)%)", font: .rxHelp, color: .rxInk)
-            let bar = RXUIUsageBarView(height: 6)
-            bar.setFraction(Double(fs.percent) / 100)
-            disksStack.addArrangedSubview(lbl)
-            disksStack.addArrangedSubview(bar)
+        let mounts = disks.map(\.mountPoint)
+        if mounts != diskRows.map(\.mount) {
+            for v in disksStack.arrangedSubviews.dropFirst() {
+                disksStack.removeArrangedSubview(v)
+                v.removeFromSuperview()
+            }
+            diskRows.removeAll(keepingCapacity: true)
+            for fs in disks {
+                let lbl = UILabel.rxLabel("\(fs.mountPoint)  (\(fs.used) / \(fs.size) · \(fs.percent)%)", font: .rxHelp, color: .rxInk)
+                let bar = RXUIUsageBarView(height: 6)
+                bar.setFraction(Double(fs.percent) / 100)
+                disksStack.addArrangedSubview(lbl)
+                disksStack.addArrangedSubview(bar)
+                diskRows.append((fs.mountPoint, lbl, bar))
+            }
+        } else {
+            for (idx, fs) in disks.enumerated() {
+                diskRows[idx].label.text = "\(fs.mountPoint)  (\(fs.used) / \(fs.size) · \(fs.percent)%)"
+                diskRows[idx].bar.setFraction(Double(fs.percent) / 100)
+            }
         }
     }
 

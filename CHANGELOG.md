@@ -13,6 +13,15 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Added
+- **Multi-select and quick session closing on iOS and iPadOS.** Home and Servers on iPhone and iPad now support Select mode (and two-finger pan selection on Servers) with batch Open Terminal and Delete actions, server cards and rows show country flags, iPad sidebar session rows include a direct close (`×`) button, and the iPhone Sessions tab adds a Close All action.
+
+### Changed
+- **Faster navigation and cleaner iPad layouts on iOS and iPadOS.** The iPad split view caches open Terminal, Monitor, and File Transfer screens across sidebar switches, Monitor adapts to a two-column grid on wide iPads while reusing disk rows in place, Home and Snippets only invalidate layout on actual width changes, Servers refreshes live metrics in place on a timer, and deleting a server closes its open terminals and transfers.
+
+### Fixed
+- **iPad detail grids and charts stay clear of the sidebar and show visible tracks.** Pinned Home, Snippets, and File Transfer detail views to safe-area horizontal bounds on iPad, improved iPad sidebar selection contrast, restored visible track contrast and dynamic Y-axis label margins in UIKit charts, and fixed a debug-only `CFString` retain leak in `AES.swift`.
+
 ## [0.3.2] - 2026-12-08
 
 ### Added

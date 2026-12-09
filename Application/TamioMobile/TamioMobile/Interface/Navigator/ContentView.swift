@@ -119,6 +119,10 @@ final class PadSplitViewController: UISplitViewController {
     private let sidebarVC = PadSidebarViewController()
     private let detailNav = UINavigationController()
     private var cachedPlaces: [Route: UIViewController] = [:]
+    private var terminalControllers: [UUID: UIViewController] = [:]
+    private var monitorControllers: [UUID: UIViewController] = [:]
+    private var transferControllers: [UUID: UIViewController] = [:]
+    private var cancellables = Set<AnyCancellable>()
     private var currentRoute: Route = .home
 
     init() {
@@ -153,6 +157,51 @@ final class PadSplitViewController: UISplitViewController {
         #endif
         navigate(to: initial)
         sidebarVC.select(route: initial)
+
+        TerminalManager.shared.$terminals
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] list in
+                guard let self else { return }
+                let alive = Set(list.map(\.id))
+                self.prune(&self.terminalControllers, keeping: alive)
+                if case let .terminal(id) = self.currentRoute, !alive.contains(id) {
+                    self.navigate(to: .home)
+                    self.sidebarVC.select(route: .home)
+                }
+            }
+            .store(in: &cancellables)
+
+        MonitorCenter.shared.$sessions
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] list in
+                guard let self else { return }
+                let alive = Set(list.map(\.id))
+                self.prune(&self.monitorControllers, keeping: alive)
+                if case let .monitor(id) = self.currentRoute, !alive.contains(id) {
+                    self.navigate(to: .home)
+                    self.sidebarVC.select(route: .home)
+                }
+            }
+            .store(in: &cancellables)
+
+        FileTransferManager.shared.$transfers
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] list in
+                guard let self else { return }
+                let alive = Set(list.map(\.id))
+                self.prune(&self.transferControllers, keeping: alive)
+                if case let .transfer(id) = self.currentRoute, !alive.contains(id) {
+                    self.navigate(to: .home)
+                    self.sidebarVC.select(route: .home)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func prune(_ dict: inout [UUID: UIViewController], keeping alive: Set<UUID>) {
+        for key in Array(dict.keys) where !alive.contains(key) {
+            dict.removeValue(forKey: key)
+        }
     }
 
     private func navigate(to route: Route) {
@@ -179,20 +228,29 @@ final class PadSplitViewController: UISplitViewController {
             return vc
 
         case let .terminal(id):
+            if let cached = terminalControllers[id] { return cached }
             if let ctx = TerminalManager.shared.terminals.first(where: { $0.id == id }) {
-                return TerminalViewController(context: ctx)
+                let vc = TerminalViewController(context: ctx)
+                terminalControllers[id] = vc
+                return vc
             }
             return resolveViewController(for: .home)
 
         case let .monitor(id):
+            if let cached = monitorControllers[id] { return cached }
             if let session = MonitorCenter.shared.session(withID: id) {
-                return MonitorViewController(session: session)
+                let vc = MonitorViewController(session: session)
+                monitorControllers[id] = vc
+                return vc
             }
             return resolveViewController(for: .home)
 
         case let .transfer(id):
+            if let cached = transferControllers[id] { return cached }
             if let ctx = FileTransferManager.shared.transfers.first(where: { $0.id == id }) {
-                return FileTransferViewController(context: ctx)
+                let vc = FileTransferViewController(context: ctx)
+                transferControllers[id] = vc
+                return vc
             }
             return resolveViewController(for: .home)
         }
@@ -233,6 +291,7 @@ private final class PadSidebarViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.backgroundColor = .rxWindow
+        tableView.selectionFollowsFocus = false
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         bindState()
         rebuild()
@@ -322,16 +381,38 @@ private final class PadSidebarViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         let item = sections[indexPath.section].items[indexPath.row]
-        var cfg = UIListContentConfiguration.valueCell()
-        cfg.text = item.title
-        cfg.image = UIImage(systemName: item.icon)
-        cfg.imageProperties.tintColor = .rxAccent
-        if let badge = item.badge, badge > 0 {
-            cfg.secondaryText = "\(badge)"
-            cfg.secondaryTextProperties.color = .rxInkSecondary
+        cell.focusEffect = nil
+        cell.configurationUpdateHandler = { cell, state in
+            var cfg = UIListContentConfiguration.valueCell()
+            cfg.text = item.title
+            cfg.image = UIImage(systemName: item.icon)
+            let active = state.isSelected || state.isHighlighted
+            cfg.textProperties.color = active ? .rxAccent : .rxInk
+            cfg.textProperties.font = active ? .rxBodyStrong : .rxBody
+            cfg.imageProperties.tintColor = .rxAccent
+            if let badge = item.badge, badge > 0 {
+                cfg.secondaryText = "\(badge)"
+                cfg.secondaryTextProperties.color = active ? .rxAccent : .rxInkSecondary
+            }
+            cell.contentConfiguration = cfg
+
+            var bg = UIBackgroundConfiguration.listGroupedCell()
+            bg.backgroundColor = active ? .rxAccentFill : .rxSurface
+            cell.backgroundConfiguration = bg
         }
-        cell.contentConfiguration = cfg
-        cell.backgroundColor = .rxSurface
+        cell.setNeedsUpdateConfiguration()
+        if let close = item.closeAction {
+            var btnCfg = UIButton.Configuration.plain()
+            btnCfg.image = UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+            btnCfg.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 0)
+            let btn = UIButton(configuration: btnCfg, primaryAction: UIAction { _ in close() })
+            btn.tintColor = .rxInkTertiary
+            btn.sizeToFit()
+            btn.accessibilityLabel = String(localized: "Close Session")
+            cell.accessoryView = btn
+        } else {
+            cell.accessoryView = nil
+        }
         return cell
     }
 
@@ -415,12 +496,48 @@ final class SessionsViewController: UITableViewController {
             out.append(Section(title: String(localized: "File Transfers"), items: xfers.map { .transfer($0) }))
         }
         sections = out
+        let totalCount = terms.count + mons.count + xfers.count
+        if totalCount > 0 {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                title: String(localized: "Close All"),
+                style: .plain,
+                target: self,
+                action: #selector(closeAllTapped)
+            )
+            navigationItem.rightBarButtonItem?.tintColor = .rxDanger
+        } else {
+            navigationItem.rightBarButtonItem = nil
+        }
         if out.isEmpty {
             tableView.backgroundView = RXUIEmptyStateView(icon: "terminal", title: String(localized: "No sessions"), message: "")
         } else {
             tableView.backgroundView = nil
         }
         tableView.reloadData()
+    }
+
+    @objc private func closeAllTapped() {
+        let terms = TerminalManager.shared.terminals
+        let mons = MonitorCenter.shared.sessions
+        let xfers = FileTransferManager.shared.transfers
+        let total = terms.count + mons.count + xfers.count
+        guard total > 0 else { return }
+        let performClose: () -> Void = {
+            for t in terms { TerminalManager.shared.end(for: t.id) }
+            for m in mons { MonitorCenter.shared.end(m.id) }
+            for x in xfers { FileTransferManager.shared.end(for: x.id) }
+        }
+        if !terms.isEmpty, !TamioStore.shared.disableConformation {
+            UIBridge.requiresConfirmation(
+                message: String(localized: "Close all \(total) sessions?"),
+                confirmTitle: String(localized: "Close All"),
+                destructive: true
+            ) { confirmed in
+                if confirmed { performClose() }
+            }
+        } else {
+            performClose()
+        }
     }
 
     override func numberOfSections(in _: UITableView) -> Int { sections.count }

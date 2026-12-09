@@ -17,8 +17,12 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
     private var machines: [RDMachine] = []
     private var searchText = ""
     private var cancellables = Set<AnyCancellable>()
+    nonisolated(unsafe) private var liveTimer: Timer?
+    private var selectBtn: UIBarButtonItem!
     private var redactionBtn: UIBarButtonItem!
     private var openTerminalsBtn: UIBarButtonItem!
+    private var batchOpenBtn: UIBarButtonItem!
+    private var batchDeleteBtn: UIBarButtonItem!
 
     init() {
         super.init(style: .insetGrouped)
@@ -34,6 +38,7 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         tableView.register(MobileServerRowCell.self, forCellReuseIdentifier: "server")
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
+        tableView.allowsMultipleSelectionDuringEditing = true
 
         let search = UISearchController(searchResultsController: nil)
         search.obscuresBackgroundDuringPresentation = false
@@ -41,10 +46,18 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         search.searchBar.placeholder = String(localized: "Search servers")
         navigationItem.searchController = search
 
+        selectBtn = UIBarButtonItem(title: String(localized: "Select"), style: .plain, target: self, action: #selector(toggleSelectMode))
+        navigationItem.leftBarButtonItem = selectBtn
+
         let newBtn = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(newServerTapped))
         openTerminalsBtn = UIBarButtonItem(image: UIImage(systemName: "rectangle.stack.badge.plus"), style: .plain, target: self, action: #selector(openTerminalsTapped))
         redactionBtn = UIBarButtonItem(image: UIImage(systemName: "eye"), menu: buildRedactionMenu())
         navigationItem.rightBarButtonItems = [newBtn, openTerminalsBtn, redactionBtn]
+
+        batchOpenBtn = UIBarButtonItem(title: String(localized: "Open Terminal"), style: .plain, target: self, action: #selector(batchOpenTapped))
+        batchDeleteBtn = UIBarButtonItem(title: String(localized: "Delete"), style: .plain, target: self, action: #selector(batchDeleteTapped))
+        batchDeleteBtn.tintColor = .rxDanger
+        toolbarItems = [batchOpenBtn, UIBarButtonItem.flexibleSpace(), batchDeleteBtn]
 
         TamioStore.shared.objectWillChange
             .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
@@ -57,6 +70,68 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
             .store(in: &cancellables)
 
         reloadData()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        startLiveRefreshTimer()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        liveTimer?.invalidate()
+        liveTimer = nil
+        if isEditing { setEditing(false, animated: false) }
+    }
+
+    deinit {
+        liveTimer?.invalidate()
+    }
+
+    private func startLiveRefreshTimer() {
+        liveTimer?.invalidate()
+        liveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshVisibleRows() }
+        }
+    }
+
+    override func setEditing(_ editing: Bool, animated: Bool) {
+        super.setEditing(editing, animated: animated)
+        selectBtn.title = editing ? String(localized: "Done") : String(localized: "Select")
+        navigationController?.setToolbarHidden(!editing, animated: animated)
+        updateBatchToolbar()
+    }
+
+    @objc private func toggleSelectMode() {
+        setEditing(!isEditing, animated: true)
+    }
+
+    private func selectedMachineIDs() -> [RDMachine.ID] {
+        (tableView.indexPathsForSelectedRows ?? []).compactMap { ip in
+            machines.indices.contains(ip.row) ? machines[ip.row].id : nil
+        }
+    }
+
+    private func updateBatchToolbar() {
+        let count = tableView.indexPathsForSelectedRows?.count ?? 0
+        batchOpenBtn.isEnabled = count > 0
+        batchDeleteBtn.isEnabled = count > 0
+        batchOpenBtn.title = count > 0 ? String(localized: "Open Terminal (\(count))") : String(localized: "Open Terminal")
+        batchDeleteBtn.title = count > 0 ? String(localized: "Delete (\(count))") : String(localized: "Delete")
+    }
+
+    @objc private func batchOpenTapped() {
+        let ids = selectedMachineIDs()
+        guard !ids.isEmpty else { return }
+        setEditing(false, animated: true)
+        for id in ids { TerminalManager.shared.begin(for: id) }
+    }
+
+    @objc private func batchDeleteTapped() {
+        let ids = selectedMachineIDs()
+        guard !ids.isEmpty else { return }
+        ServerActions.delete(ids)
+        setEditing(false, animated: true)
     }
 
     private func buildRedactionMenu() -> UIMenu {
@@ -81,6 +156,8 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
         let filtered = searchText.isEmpty ? all : all.filter { $0.isQualifiedForSearch(text: searchText) }
         machines = filtered.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         openTerminalsBtn.isEnabled = !all.isEmpty
+        selectBtn.isEnabled = !machines.isEmpty
+        if machines.isEmpty, isEditing { setEditing(false, animated: false) }
         redactionBtn.image = UIImage(systemName: TamioStore.shared.machineRedacted == .none ? "eye" : "eye.slash")
 
         if all.isEmpty {
@@ -96,11 +173,21 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
             tableView.backgroundView = nil
         }
         tableView.reloadData()
+        updateBatchToolbar()
     }
 
     private func refreshVisibleRows() {
+        var needsHeightUpdate = false
         for cell in tableView.visibleCells {
-            (cell as? MobileServerRowCell)?.refreshMetrics()
+            if let row = cell as? MobileServerRowCell, row.refreshMetrics() {
+                needsHeightUpdate = true
+            }
+        }
+        if needsHeightUpdate {
+            UIView.performWithoutAnimation {
+                tableView.beginUpdates()
+                tableView.endUpdates()
+            }
         }
     }
 
@@ -123,8 +210,24 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if isEditing {
+            updateBatchToolbar()
+            return
+        }
         tableView.deselectRow(at: indexPath, animated: true)
         TerminalManager.shared.begin(for: machines[indexPath.row].id)
+    }
+
+    override func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
+        if isEditing { updateBatchToolbar() }
+    }
+
+    override func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt _: IndexPath) -> Bool {
+        true
+    }
+
+    override func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
+        setEditing(true, animated: true)
     }
 
     override func tableView(
@@ -160,6 +263,7 @@ final class ServersViewController: UITableViewController, UISearchResultsUpdatin
 private final class MobileServerRowCell: UITableViewCell {
     private var machineID: RDMachine.ID?
     private let dot = RXUIStatusDotView(size: 8)
+    private let flagLabel = UILabel.rxLabel("", font: .systemFont(ofSize: 14))
     private let nameLabel = RXUIRedactableLabel(font: .rxBodyStrong, color: .rxInk)
     private let groupTag = RXUITagView()
     private let addressLabel = RXUIRedactableLabel(font: .rxCode, color: .rxInkSecondary)
@@ -178,7 +282,9 @@ private final class MobileServerRowCell: UITableViewCell {
         moreBtn.showsMenuAsPrimaryAction = true
         moreBtn.setContentHuggingPriority(.required, for: .horizontal)
 
-        let topRow = UIStackView(arrangedSubviews: [dot, nameLabel, groupTag, UIView()])
+        flagLabel.setContentHuggingPriority(.required, for: .horizontal)
+        flagLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let topRow = UIStackView(arrangedSubviews: [dot, flagLabel, nameLabel, groupTag, UIView()])
         topRow.axis = .horizontal
         topRow.alignment = .center
         topRow.spacing = 6
@@ -200,6 +306,13 @@ private final class MobileServerRowCell: UITableViewCell {
 
     func configure(machine: RDMachine, redacted: RDMachine.RedactedLevel) {
         machineID = machine.id
+        if let flag = machine.countryFlag {
+            flagLabel.text = flag
+            flagLabel.isHidden = false
+        } else {
+            flagLabel.text = ""
+            flagLabel.isHidden = true
+        }
         nameLabel.rawText = machine.name
         nameLabel.isRedacted = redacted == .all
         groupTag.text = machine.group
@@ -210,11 +323,13 @@ private final class MobileServerRowCell: UITableViewCell {
         refreshMetrics()
     }
 
-    func refreshMetrics() {
+    @discardableResult
+    func refreshMetrics() -> Bool {
+        let wasHidden = metricsLabel.isHidden
         guard let machineID, let session = LiveStatusCenter.shared.session(for: machineID) else {
             dot.dotColor = .rxInkTertiary
             metricsLabel.isHidden = true
-            return
+            return wasHidden != metricsLabel.isHidden
         }
         switch session.phase {
         case .connected: dot.dotColor = session.status.hasData ? .rxSuccess : .rxWarning
@@ -232,6 +347,7 @@ private final class MobileServerRowCell: UITableViewCell {
         } else {
             metricsLabel.isHidden = true
         }
+        return wasHidden != metricsLabel.isHidden
     }
 }
 
@@ -349,6 +465,12 @@ enum ServerActions {
         ) { confirmed in
             guard confirmed else { return }
             for machine in machines {
+                for term in TerminalManager.shared.terminals where term.machine.id == machine {
+                    TerminalManager.shared.end(for: term.id)
+                }
+                for transfer in FileTransferManager.shared.transfers where transfer.machine.id == machine {
+                    FileTransferManager.shared.end(for: transfer.id)
+                }
                 if let session = MonitorCenter.shared.session(for: machine) {
                     MonitorCenter.shared.end(session.id)
                 }

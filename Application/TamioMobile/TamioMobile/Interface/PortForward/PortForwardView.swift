@@ -94,7 +94,9 @@ final class PortForwardViewController: UITableViewController, UISearchResultsUpd
     }
 
     func updateSearchResults(for searchController: UISearchController) {
-        searchText = searchController.searchBar.text ?? ""
+        let text = searchController.searchBar.text ?? ""
+        guard text != searchText else { return }
+        searchText = text
         reloadData()
     }
 

@@ -19,6 +19,7 @@ final class SnippetViewController: UIViewController, UICollectionViewDataSource,
     private var groupFilter: String?
     private var cancellables = Set<AnyCancellable>()
     private var groupBtn: UIBarButtonItem?
+    private var lastLayoutWidth: CGFloat = 0
 
     private static let cellID = "SnippetCell"
 
@@ -44,8 +45,14 @@ final class SnippetViewController: UIViewController, UICollectionViewDataSource,
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.register(MobileSnippetCell.self, forCellWithReuseIdentifier: Self.cellID)
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collectionView)
-        collectionView.rxPinEdges(to: view)
+        NSLayoutConstraint.activate([
+            collectionView.topAnchor.constraint(equalTo: view.topAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
 
         TamioStore.shared.objectWillChange
             .throttle(for: .milliseconds(80), scheduler: DispatchQueue.main, latest: true)
@@ -57,7 +64,11 @@ final class SnippetViewController: UIViewController, UICollectionViewDataSource,
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        flowLayout.invalidateLayout()
+        let w = collectionView.bounds.width
+        if abs(w - lastLayoutWidth) > 0.5 {
+            lastLayoutWidth = w
+            flowLayout.invalidateLayout()
+        }
     }
 
     private func reloadData() {
@@ -111,7 +122,9 @@ final class SnippetViewController: UIViewController, UICollectionViewDataSource,
     }
 
     func updateSearchResults(for searchController: UISearchController) {
-        searchText = searchController.searchBar.text ?? ""
+        let text = searchController.searchBar.text ?? ""
+        guard text != searchText else { return }
+        searchText = text
         reloadData()
     }
 

@@ -29,15 +29,21 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
     private var machines: [RDMachine] = []
     private var searchText = ""
     private var selectedMachineID: RDMachine.ID?
+    private var multiSelectedIDs: Set<RDMachine.ID> = []
+    private var isSelecting = false
+    private var lastLayoutWidth: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
     private var emptyView: UIView?
+    private var selectBtn: UIBarButtonItem!
+    private var batchOpenBtn: UIBarButtonItem!
+    private var batchDeleteBtn: UIBarButtonItem!
 
     private static let cellID = "StatusCardCell"
     private static let sideBySideThreshold: CGFloat = 720
     private static let inspectorWidth: CGFloat = 340
 
     private var sideBySide: Bool {
-        traitCollection.horizontalSizeClass == .regular && view.bounds.width >= Self.sideBySideThreshold
+        traitCollection.horizontalSizeClass == .regular && view.safeAreaLayoutGuide.layoutFrame.width >= Self.sideBySideThreshold
     }
 
     override func viewDidLoad() {
@@ -46,12 +52,20 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         view.backgroundColor = .rxWindow
         navigationItem.largeTitleDisplayMode = .never
 
+        selectBtn = UIBarButtonItem(title: String(localized: "Select"), style: .plain, target: self, action: #selector(toggleSelectMode))
+        navigationItem.leftBarButtonItem = selectBtn
+
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "plus"),
             style: .plain,
             target: self,
             action: #selector(newServerTapped)
         )
+
+        batchOpenBtn = UIBarButtonItem(title: String(localized: "Open Terminal"), style: .plain, target: self, action: #selector(batchOpenTapped))
+        batchDeleteBtn = UIBarButtonItem(title: String(localized: "Delete"), style: .plain, target: self, action: #selector(batchDeleteTapped))
+        batchDeleteBtn.tintColor = .rxDanger
+        toolbarItems = [batchOpenBtn, UIBarButtonItem.flexibleSpace(), batchDeleteBtn]
 
         let search = UISearchController(searchResultsController: nil)
         search.obscuresBackgroundDuringPresentation = false
@@ -97,17 +111,17 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
 
         NSLayoutConstraint.activate([
             groupBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            groupBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            groupBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             groupBar.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
             groupBarHeightConstraint,
 
             collectionView.topAnchor.constraint(equalTo: groupBar.bottomAnchor),
-            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             inspectorHost.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            inspectorHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            inspectorHost.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             inspectorHost.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             inspectorWidthConstraint,
         ])
@@ -127,9 +141,59 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         #endif
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isSelecting { setSelectMode(false, animated: false) }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        flowLayout.invalidateLayout()
+        let w = collectionView.bounds.width
+        if abs(w - lastLayoutWidth) > 0.5 {
+            lastLayoutWidth = w
+            flowLayout.invalidateLayout()
+        }
+    }
+
+    @objc private func toggleSelectMode() {
+        setSelectMode(!isSelecting, animated: true)
+    }
+
+    private func setSelectMode(_ active: Bool, animated: Bool) {
+        guard isSelecting != active else { return }
+        isSelecting = active
+        multiSelectedIDs.removeAll()
+        if active { selectMachine(nil) }
+        selectBtn.title = active ? String(localized: "Done") : String(localized: "Select")
+        navigationController?.setToolbarHidden(!active, animated: animated)
+        updateBatchToolbar()
+        for cell in collectionView.visibleCells {
+            if let c = cell as? MobileStatusCardCell, let id = c.machineID {
+                c.setSelectedCard(active ? multiSelectedIDs.contains(id) : id == selectedMachineID)
+            }
+        }
+    }
+
+    private func updateBatchToolbar() {
+        let count = multiSelectedIDs.count
+        batchOpenBtn.isEnabled = count > 0
+        batchDeleteBtn.isEnabled = count > 0
+        batchOpenBtn.title = count > 0 ? String(localized: "Open Terminal (\(count))") : String(localized: "Open Terminal")
+        batchDeleteBtn.title = count > 0 ? String(localized: "Delete (\(count))") : String(localized: "Delete")
+    }
+
+    @objc private func batchOpenTapped() {
+        let ids = machines.map(\.id).filter { multiSelectedIDs.contains($0) }
+        guard !ids.isEmpty else { return }
+        setSelectMode(false, animated: true)
+        for id in ids { TerminalManager.shared.begin(for: id) }
+    }
+
+    @objc private func batchDeleteTapped() {
+        let ids = machines.map(\.id).filter { multiSelectedIDs.contains($0) }
+        guard !ids.isEmpty else { return }
+        ServerActions.delete(ids)
+        setSelectMode(false, animated: true)
     }
 
     private func bindState() {
@@ -188,6 +252,12 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         let store = TamioStore.shared
         let filter = HomeGroupFilterStore.shared.selection.resolved(in: store.machineGroup.machines)
         machines = filter.machines(in: store, search: searchText)
+
+        let visibleIDs = Set(machines.map(\.id))
+        multiSelectedIDs.formIntersection(visibleIDs)
+        selectBtn.isEnabled = !machines.isEmpty
+        if machines.isEmpty, isSelecting { setSelectMode(false, animated: false) }
+        updateBatchToolbar()
 
         if let sel = selectedMachineID, !store.machineGroup.machines.contains(where: { $0.id == sel }) {
             selectMachine(nil)
@@ -294,16 +364,30 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: Self.cellID, for: indexPath) as! MobileStatusCardCell
         let machine = machines[indexPath.item]
+        let isSelected = isSelecting ? multiSelectedIDs.contains(machine.id) : (machine.id == selectedMachineID)
         cell.configure(
             machine: machine,
             redacted: TamioStore.shared.machineRedacted == .all,
-            selected: machine.id == selectedMachineID
+            selected: isSelected
         )
         return cell
     }
 
-    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        selectMachine(machines[indexPath.item].id)
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let id = machines[indexPath.item].id
+        if isSelecting {
+            if multiSelectedIDs.contains(id) {
+                multiSelectedIDs.remove(id)
+            } else {
+                multiSelectedIDs.insert(id)
+            }
+            if let cell = collectionView.cellForItem(at: indexPath) as? MobileStatusCardCell {
+                cell.setSelectedCard(multiSelectedIDs.contains(id))
+            }
+            updateBatchToolbar()
+            return
+        }
+        selectMachine(id)
     }
 
     func collectionView(
@@ -326,7 +410,7 @@ final class HomeViewController: UIViewController, UICollectionViewDataSource, UI
         let available = max(260, collectionView.bounds.width - inset)
         let columns = max(1, Int(((available + RX.Space.s3) / (280 + RX.Space.s3)).rounded(.down)))
         let width = floor((available - CGFloat(columns - 1) * RX.Space.s3) / CGFloat(columns))
-        return CGSize(width: width, height: 112)
+        return CGSize(width: width, height: 118)
     }
 }
 
@@ -337,6 +421,7 @@ private final class MobileStatusCardCell: UICollectionViewCell {
     private(set) var machineID: RDMachine.ID?
     private let card = RXUICardView(cornerRadius: RX.Radius.card)
     private let dot = RXUIStatusDotView(size: 8)
+    private let flagLabel = UILabel.rxLabel("", font: .systemFont(ofSize: 14))
     private let nameLabel = RXUIRedactableLabel(font: .rxBodyStrong, color: .rxInk)
     private let osImageView = UIImageView()
     private let osLabel = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary)
@@ -349,6 +434,7 @@ private final class MobileStatusCardCell: UICollectionViewCell {
     private let diskRing = RXUIRingGaugeView(size: 40)
 
     private let statusLabel = UILabel.rxLabel("", font: .rxHelp, color: .rxInkSecondary, lines: 2)
+    private var hasOSReleaseText = false
     private var sessionCancellable: AnyCancellable?
     private var boundSessionID: UUID?
 
@@ -382,7 +468,10 @@ private final class MobileStatusCardCell: UICollectionViewCell {
         moreBtn.tintColor = .rxInkSecondary
         moreBtn.showsMenuAsPrimaryAction = true
 
-        let headerRow = UIStackView(arrangedSubviews: [dot, nameLabel, osImageView, osLabel, UIView(), terminalBtn, moreBtn])
+        flagLabel.setContentHuggingPriority(.required, for: .horizontal)
+        flagLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let headerRow = UIStackView(arrangedSubviews: [dot, flagLabel, nameLabel, osImageView, osLabel, UIView(), terminalBtn, moreBtn])
         headerRow.axis = .horizontal
         headerRow.alignment = .center
         headerRow.spacing = 6
@@ -421,20 +510,31 @@ private final class MobileStatusCardCell: UICollectionViewCell {
         card.addSubview(headerRow)
         card.addSubview(bodyBox)
         NSLayoutConstraint.activate([
-            headerRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            headerRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
             headerRow.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             headerRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
             headerRow.heightAnchor.constraint(equalToConstant: 24),
 
-            bodyBox.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 6),
+            bodyBox.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 8),
             bodyBox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             bodyBox.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            bodyBox.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+            bodyBox.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Never ellipsis-truncate the OS release label; show it whole or hide it.
+        if hasOSReleaseText {
+            let fits = !osLabel.isHidden && osLabel.bounds.width + 1 >= ceil(osLabel.intrinsicContentSize.width)
+            osLabel.alpha = fits ? 1 : 0
+        } else {
+            osLabel.alpha = 0
+        }
+    }
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -442,6 +542,7 @@ private final class MobileStatusCardCell: UICollectionViewCell {
         sessionCancellable = nil
         boundSessionID = nil
         machineID = nil
+        hasOSReleaseText = false
     }
 
     func setSelectedCard(_ selected: Bool) {
@@ -450,6 +551,13 @@ private final class MobileStatusCardCell: UICollectionViewCell {
 
     func configure(machine: RDMachine, redacted: Bool, selected: Bool) {
         machineID = machine.id
+        if let flag = machine.countryFlag {
+            flagLabel.text = flag
+            flagLabel.isHidden = false
+        } else {
+            flagLabel.text = ""
+            flagLabel.isHidden = true
+        }
         nameLabel.rawText = machine.name
         nameLabel.isRedacted = redacted
         card.isSelectedCard = selected
@@ -479,6 +587,7 @@ private final class MobileStatusCardCell: UICollectionViewCell {
             dot.dotColor = .rxInkTertiary
             osImageView.isHidden = true
             osLabel.isHidden = true
+            hasOSReleaseText = false
             gaugesStack.isHidden = true
             statusLabel.isHidden = false
             statusLabel.text = LiveStatusCenter.shared.isEnabled
@@ -503,8 +612,11 @@ private final class MobileStatusCardCell: UICollectionViewCell {
         if !sys.releaseName.isEmpty {
             osLabel.text = sys.releaseName
             osLabel.isHidden = false
+            hasOSReleaseText = true
+            setNeedsLayout()
         } else {
             osLabel.isHidden = true
+            hasOSReleaseText = false
         }
 
         if case let .failed(msg) = session.phase, !session.status.hasData {

@@ -101,16 +101,16 @@ final class FileTransferViewController: UIViewController, UITableViewDataSource,
 
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: toolbarScroll.topAnchor),
 
             progressCard.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
             progressCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             progressCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
 
-            toolbarScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbarScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            toolbarScroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            toolbarScroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             toolbarScroll.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -4),
             toolbarScroll.heightAnchor.constraint(equalToConstant: 44),
 

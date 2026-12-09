@@ -45,7 +45,7 @@
         override public func draw(_ rect: CGRect) {
             guard let ctx = UIGraphicsGetCurrentContext(), rect.width > 0, rect.height > 0 else { return }
             let r = rect.height / 2
-            UIColor.rxSurfaceSunken.setFill()
+            UIColor.rxHairline.setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: r).fill()
 
             let f = CGFloat(min(max(fraction, 0), 1))
@@ -95,7 +95,7 @@
             let clip = UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2)
             ctx.saveGState()
             clip.addClip()
-            UIColor.rxSurfaceSunken.setFill()
+            UIColor.rxHairline.setFill()
             ctx.fill(rect)
 
             var x: CGFloat = 0
@@ -112,10 +112,10 @@
     // MARK: - Ring Gauge (Home Cards)
 
     public final class RXUIRingGaugeView: UIView {
-        public var fraction: Double = 0 { didSet { setNeedsDisplay() } }
-        public var cacheFraction: Double = 0 { didSet { setNeedsDisplay() } }
-        public var isEmpty: Bool = false { didSet { setNeedsDisplay() } }
-        public var tint: UIColor = .rxAccent { didSet { setNeedsDisplay() } }
+        public var fraction: Double = 0 { didSet { if oldValue != fraction { setNeedsDisplay() } } }
+        public var cacheFraction: Double = 0 { didSet { if oldValue != cacheFraction { setNeedsDisplay() } } }
+        public var isEmpty: Bool = false { didSet { if oldValue != isEmpty { setNeedsDisplay() } } }
+        public var tint: UIColor = .rxAccent { didSet { if oldValue != tint { setNeedsDisplay() } } }
 
         public init(size: CGFloat = 42) {
             super.init(frame: .zero)
@@ -140,7 +140,7 @@
 
             // Track
             ctx.setLineWidth(lineW)
-            ctx.setStrokeColor(UIColor.rxSurfaceSunken.cgColor)
+            ctx.setStrokeColor(UIColor.rxHairline.cgColor)
             ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
@@ -216,7 +216,6 @@
 
         override public func draw(_ rect: CGRect) {
             guard let ctx = UIGraphicsGetCurrentContext(), rect.width > 20, rect.height > 20 else { return }
-            let plot = CGRect(x: 40, y: 8, width: rect.width - 44, height: rect.height - 16)
             let dataMax = series.flatMap(\.values).max() ?? 0
             let upper = max(fixedMax ?? (dataMax > 0 ? dataMax * 1.15 : 1), 1e-6)
 
@@ -225,7 +224,16 @@
                 .font: UIFont.rxAxis,
                 .foregroundColor: UIColor.rxInkTertiary,
             ]
-            for step in [0.0, 0.5, 1.0] {
+            let steps = [0.0, 0.5, 1.0]
+            var maxLabelW: CGFloat = 34
+            for step in steps {
+                let sz = NSAttributedString(string: formatY(upper * step), attributes: attrs).size()
+                maxLabelW = max(maxLabelW, ceil(sz.width))
+            }
+            let leftMargin = maxLabelW + 8
+            let plot = CGRect(x: leftMargin, y: 8, width: max(1, rect.width - leftMargin - 4), height: rect.height - 16)
+
+            for step in steps {
                 let y = plot.maxY - plot.height * CGFloat(step)
                 ctx.setStrokeColor(UIColor.rxHairline.cgColor)
                 ctx.setLineWidth(0.5)
@@ -235,7 +243,7 @@
 
                 let label = NSAttributedString(string: formatY(upper * step), attributes: attrs)
                 let sz = label.size()
-                label.draw(at: CGPoint(x: plot.minX - sz.width - 4, y: y - sz.height / 2))
+                label.draw(at: CGPoint(x: plot.minX - sz.width - 6, y: y - sz.height / 2))
             }
 
             for s in series where s.values.count >= 2 {
@@ -350,7 +358,7 @@
                 let frac = min(max(item.1 / cap, 0), 1)
 
                 ctx.setLineWidth(4)
-                ctx.setStrokeColor(UIColor.rxSurfaceSunken.cgColor)
+                ctx.setStrokeColor(UIColor.rxHairline.cgColor)
                 ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.strokePath()
 
