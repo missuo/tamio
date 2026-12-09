@@ -152,7 +152,7 @@
             primaryAction: (() -> Void)? = nil
         ) {
             super.init(frame: .zero)
-            translatesAutoresizingMaskIntoConstraints = false
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
             let imageView = UIImageView(image: UIImage(systemName: icon))
             imageView.tintColor = .rxInkTertiary
@@ -185,10 +185,10 @@
             stack.translatesAutoresizingMaskIntoConstraints = false
             addSubview(stack)
             NSLayoutConstraint.activate([
-                stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-                stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-                stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: RX.Space.s6),
-                stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -RX.Space.s6),
+                stack.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
+                stack.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.centerYAnchor),
+                stack.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: RX.Space.s6),
+                stack.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -RX.Space.s6),
                 stack.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
             ])
         }

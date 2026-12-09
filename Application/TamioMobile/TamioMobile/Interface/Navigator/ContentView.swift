@@ -18,13 +18,22 @@ final class RootContainerViewController: UIViewController {
     private var currentChild: UIViewController?
     private var isCompactLayout: Bool?
 
+    private var shouldUseCompact: Bool {
+        switch traitCollection.horizontalSizeClass {
+        case .compact: return true
+        case .regular: return false
+        case .unspecified: return UIDevice.current.userInterfaceIdiom == .phone
+        @unknown default: return UIDevice.current.userInterfaceIdiom == .phone
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .rxWindow
         view.tintColor = .rxAccent
-        applyLayout(compact: traitCollection.horizontalSizeClass == .compact)
+        applyLayout(compact: shouldUseCompact)
         registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (self: Self, _) in
-            self.applyLayout(compact: self.traitCollection.horizontalSizeClass == .compact)
+            self.applyLayout(compact: self.shouldUseCompact)
         }
     }
 

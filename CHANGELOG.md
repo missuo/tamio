@@ -20,6 +20,7 @@ the user. To release, rename that heading to the version and date
 - **Faster navigation and cleaner iPad layouts on iOS and iPadOS.** The iPad split view caches open Terminal, Monitor, and File Transfer screens across sidebar switches, Monitor adapts to a two-column grid on wide iPads while reusing disk rows in place, Home and Snippets only invalidate layout on actual width changes, Servers refreshes live metrics in place on a timer, and deleting a server closes its open terminals and transfers.
 
 ### Fixed
+- **iOS and iPadOS launch cleanly without a black screen.** Declared `UISceneDelegateClassName` (`TamioSceneDelegate`) explicitly in `UIApplicationSceneManifest`, added a scene-connection fallback when upgrading over persisted SwiftUI sessions, and fixed `RXUIEmptyStateView` centering inside table and collection `backgroundView` containers.
 - **iPad detail grids and charts stay clear of the sidebar and show visible tracks.** Pinned Home, Snippets, and File Transfer detail views to safe-area horizontal bounds on iPad, improved iPad sidebar selection contrast, restored visible track contrast and dynamic Y-axis label margins in UIKit charts, and fixed a debug-only `CFString` retain leak in `AES.swift`.
 
 ## [0.3.2] - 2026-12-08

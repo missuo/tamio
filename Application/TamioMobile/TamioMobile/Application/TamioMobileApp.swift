@@ -14,6 +14,8 @@ import UIKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+    private var fallbackDelegates: [ObjectIdentifier: SceneDelegate] = [:]
+
     func application(
         _: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -34,8 +36,41 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         #if DEBUG
             Self.addPreviewServer()
         #endif
+
+        // Safety net for persisted scenes upgraded from earlier SwiftUI builds
+        // where UIKit reconnects a UIWindowScene without invoking
+        // configurationForConnecting and leaves delegate nil.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSceneWillConnect(_:)),
+            name: UIScene.willConnectNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSceneDidDisconnect(_:)),
+            name: UIScene.didDisconnectNotification,
+            object: nil
+        )
+
         NSLog("static main completed")
         return true
+    }
+
+    @objc private func handleSceneWillConnect(_ note: Notification) {
+        guard let windowScene = note.object as? UIWindowScene else { return }
+        if windowScene.delegate is SceneDelegate { return }
+        // Persisted scene reconnected without our SceneDelegate — attach one
+        // immediately so the app never opens to a black window.
+        let delegate = SceneDelegate()
+        fallbackDelegates[ObjectIdentifier(windowScene)] = delegate
+        windowScene.delegate = delegate
+        delegate.attachWindow(to: windowScene)
+    }
+
+    @objc private func handleSceneDidDisconnect(_ note: Notification) {
+        guard let windowScene = note.object as? UIWindowScene else { return }
+        fallbackDelegates.removeValue(forKey: ObjectIdentifier(windowScene))
     }
 
     func application(
@@ -92,6 +127,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     #endif
 }
 
+@objc(TamioSceneDelegate)
 @MainActor
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -103,11 +139,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options _: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        attachWindow(to: windowScene)
+    }
+
+    func attachWindow(to windowScene: UIWindowScene) {
+        guard window == nil else { return }
         let win = UIWindow(windowScene: windowScene)
+        win.backgroundColor = .rxWindow
         win.tintColor = .rxAccent
         win.rootViewController = RootContainerViewController()
-        win.makeKeyAndVisible()
         window = win
+        win.makeKeyAndVisible()
 
         AppearancePreference.applyStored()
         checkAgreement()
