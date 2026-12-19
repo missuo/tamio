@@ -25,7 +25,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
     private var inspectorController: ServerInspectorViewController?
     private var inspectorWidthConstraint: NSLayoutConstraint?
 
-    private let groupStrip = RXTabStrip<HomeGroupFilter>()
+    private let groupStrip = HomeGroupPicker()
     private var searchText = ""
     private var machines: [RDMachine] = []
     private var selectedMachineIDs: Set<RDMachine.ID> = []
@@ -136,6 +136,10 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
     override func viewDidLayout() {
         super.viewDidLayout()
         updateInspectorWidth()
+        if let window = view.window, groupStrip.updateAvailableWidth(window.frame.width),
+           AppRouter.shared.route == .home {
+            MainWindowController.shared.rebuildToolbar(for: self)
+        }
     }
 
     // MARK: - Bindings
@@ -145,9 +149,9 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
             .throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in
                 guard let self else { return }
-                let hadTabs = !self.groupStrip.isHidden
+                let previousSize = self.groupStrip.intrinsicContentSize
                 self.rebuildGroupTabs()
-                if hadTabs != !self.groupStrip.isHidden, AppRouter.shared.route == .home {
+                if previousSize != self.groupStrip.intrinsicContentSize, AppRouter.shared.route == .home {
                     MainWindowController.shared.rebuildToolbar(for: self)
                 }
                 self.reloadData()
@@ -158,6 +162,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
+                self?.rebuildGroupTabs()
                 self?.reloadData()
             }
             .store(in: &cancellables)
@@ -198,7 +203,7 @@ final class HomeViewController: NSViewController, TamioPageController, NSCollect
         if resolved != HomeGroupFilterStore.shared.selection {
             HomeGroupFilterStore.shared.selection = resolved
         }
-        groupStrip.setOptions(options, selection: resolved, animated: false)
+        groupStrip.setOptions(options, selection: resolved)
     }
 
     private func reloadData() {
@@ -854,5 +859,82 @@ private final class HoverTrackingCollectionView: NSCollectionView {
     override func mouseExited(with _: NSEvent) {
         hoveredCard?.isHoveredCard = false
         hoveredCard = nil
+    }
+}
+
+/// Keep the toolbar usable at the minimum window width, including the search field.
+@MainActor
+private final class HomeGroupPicker: NSView {
+    private let tabs = RXTabStrip<HomeGroupFilter>()
+    private let menuButton = NSPopUpButton(frame: .zero, pullsDown: true)
+    private var options: [RXTabStrip<HomeGroupFilter>.Option] = []
+    var onSelect: ((HomeGroupFilter) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        tabs.onSelect = { [weak self] in self?.onSelect?($0) }
+        addSubview(tabs)
+        addSubview(menuButton)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    private var availableWidth: CGFloat = 340
+
+    func updateAvailableWidth(_ windowWidth: CGFloat) -> Bool {
+        let previous = intrinsicContentSize
+        // Reserve the sidebar, search field, New button and toolbar spacing.
+        availableWidth = 340 + max(0, windowWidth - MainWindow.minimumSize.width)
+        return intrinsicContentSize != previous
+    }
+
+    override var intrinsicContentSize: NSSize {
+        guard !isHidden else { return .zero }
+        let width = tabs.intrinsicContentSize.width
+        return NSSize(width: width <= availableWidth ? width : 180, height: 28)
+    }
+
+    func setOptions(_ options: [RXTabStrip<HomeGroupFilter>.Option], selection: HomeGroupFilter) {
+        self.options = options
+        tabs.setOptions(options, selection: selection)
+        let menu = NSMenu()
+        let title = options.first { $0.value == selection }?.title ?? String(localized: "All")
+        let header = NSMenuItem()
+        header.title = title
+        menu.addItem(header)
+        for (index, option) in options.enumerated() {
+            let item = NSMenuItem(title: option.title, action: #selector(selectGroup(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.toolTip = option.tooltip
+            item.state = option.value == selection ? .on : .off
+            menu.addItem(item)
+        }
+        menuButton.menu = menu
+        menuButton.toolTip = title
+        menuButton.setAccessibilityLabel(title)
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        tabs.isHidden = tabs.intrinsicContentSize.width > bounds.width
+        menuButton.isHidden = !tabs.isHidden
+        if tabs.isHidden {
+            let title = menuButton.toolTip ?? ""
+            let font = menuButton.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let width = (title as NSString).size(withAttributes: [.font: font]).width
+            menuButton.title = width + 44 <= bounds.width ? title : String(localized: "Group")
+            menuButton.frame = bounds
+        } else {
+            tabs.frame = bounds
+        }
+    }
+
+    @objc private func selectGroup(_ sender: NSMenuItem) {
+        guard options.indices.contains(sender.tag) else { return }
+        onSelect?(options[sender.tag].value)
     }
 }

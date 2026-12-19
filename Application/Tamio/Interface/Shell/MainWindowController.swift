@@ -243,6 +243,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         guard let toolbar = window?.toolbar else { return }
         dynamicToolbarItems.removeAll()
         activeSearchField = nil
+        activeLeadingHost?.detachContent()
         activeLeadingHost = nil
         activeCenterHost = nil
 
@@ -728,6 +729,12 @@ private final class ToolbarLeadingAlignedHost: NSView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { nil }
+
+    func detachContent() {
+        // Constant size constraints stay attached to a page's reused view.
+        NSLayoutConstraint.deactivate([contentWidthConstraint, contentHeightConstraint])
+        content.removeFromSuperview()
+    }
 
     private var room: CGFloat {
         max(0, (MainWindow.sidebarSpan + margin) - originX)
