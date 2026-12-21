@@ -273,6 +273,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
                 ids.append(item.itemIdentifier)
             }
 
+            let search = page.toolbarSearchConfig
             if let primary = page.toolbarPrimaryAction {
                 let button = RXToolbarPrimaryButton(
                     title: primary.systemImage == "plus" ? String(localized: "New") : primary.title,
@@ -280,12 +281,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
                     tooltip: primary.tooltip,
                     action: primary.action
                 )
-                let item = makeViewItem(id: ToolbarID.primaryAction, view: button)
+                let view = search == nil ? button : primaryButtonBesideSearch(button)
+                let item = makeViewItem(id: ToolbarID.primaryAction, view: view)
                 dynamicToolbarItems[ToolbarID.primaryAction] = item
                 ids.append(ToolbarID.primaryAction)
             }
 
-            if let search = page.toolbarSearchConfig {
+            if let search {
                 let field = RXAppKitSearchField(placeholder: search.placeholder, width: 200, onChange: search.onChange)
                 field.text = search.initialText
                 activeSearchField = field
@@ -307,6 +309,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         for idx in 1 ..< ids.count {
             toolbar.insertItem(withItemIdentifier: ids[idx], at: idx)
         }
+    }
+
+    // Borderless toolbar items can touch. Keep the gap outside the button's hit area
+    // and let the two items overflow independently in narrow windows.
+    private func primaryButtonBesideSearch(_ button: RXToolbarPrimaryButton) -> NSView {
+        let host = NSStackView(views: [button])
+        let rtl = host.userInterfaceLayoutDirection == .rightToLeft
+        host.edgeInsets = NSEdgeInsets(top: 0, left: rtl ? RX.Space.s2 : 0, bottom: 0, right: rtl ? 0 : RX.Space.s2)
+        button.heightAnchor.constraint(equalToConstant: RX.controlHeight).isActive = true
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        host.setFrameSize(host.fittingSize)
+        return host
     }
 
     /// Creates a flat borderless icon toolbar item with no macOS Liquid Glass capsule.

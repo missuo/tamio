@@ -477,9 +477,14 @@
 
         override public var isEnabled: Bool { didSet { updateAppearance() } }
 
+        // As in RXButton, allow for NSTextField's two-point inset on each side.
+        // At the intrinsic width alone, the last stroke of “New” is clipped.
+        private var titleWidth: CGFloat {
+            ceil(label.intrinsicContentSize.width) + 4
+        }
+
         override public var intrinsicContentSize: NSSize {
-            let w = 9 + 11 + 3 + ceil(label.intrinsicContentSize.width) + 11
-            return NSSize(width: w, height: 24)
+            NSSize(width: 9 + 11 + 3 + titleWidth + 9, height: 24)
         }
 
         override public func layout() {
@@ -488,7 +493,7 @@
             let iconS: CGFloat = 11
             iconView.frame = NSRect(x: 9, y: (bounds.height - iconS) / 2, width: iconS, height: iconS)
             let ls = label.intrinsicContentSize
-            label.frame = NSRect(x: 9 + iconS + 3, y: (bounds.height - ls.height) / 2, width: ceil(ls.width), height: ceil(ls.height))
+            label.frame = NSRect(x: 9 + iconS + 3, y: (bounds.height - ls.height) / 2, width: titleWidth, height: ceil(ls.height))
         }
 
         override public func mouseDown(with _: NSEvent) {
