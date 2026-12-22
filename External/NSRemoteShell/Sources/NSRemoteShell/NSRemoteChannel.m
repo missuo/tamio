@@ -6,6 +6,7 @@
 //
 
 #import "NSRemoteChannel.h"
+#import "NSRemoteTextDecoder.h"
 
 @interface NSRemoteChannel ()
 
@@ -16,6 +17,9 @@
 @property (nonatomic, nullable, strong) NSRemoteChannelReceiveDataBlock receiveDataBlock;
 @property (nonatomic, nullable, strong) NSRemoteChannelContinuationBlock continuationDecisionBlock;
 @property (nonatomic, nullable, strong) NSRemoteChannelTerminalSizeBlock requestTerminalSizeBlock;
+
+@property (nonatomic, nonnull, strong) NSRemoteTextDecoder *outputDecoder;
+@property (nonatomic, nonnull, strong) NSRemoteTextDecoder *errorDecoder;
 
 @property (nonatomic) CGSize currentTerminalSize;
 
@@ -41,6 +45,8 @@
         _channelCompleted = NO;
         _currentTerminalSize = CGSizeMake(0, 0);
         _exitStatus = 0;
+        _outputDecoder = [[NSRemoteTextDecoder alloc] init];
+        _errorDecoder = [[NSRemoteTextDecoder alloc] init];
     }
     return self;
 }
@@ -114,24 +120,17 @@
     long rcerr = libssh2_channel_read_stderr(self.representedChannel, errorBuffer, BUFFER_SIZE);
 
     if (rcout != LIBSSH2_ERROR_EAGAIN && rcout > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
-        if (!read) {
-            // a chunk holding invalid or split UTF-8 must not be dropped nor passed as nil
-            read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
-        }
-        if (read && self.receiveDataBlock) {
-            self.receiveDataBlock(read);
-        }
+        [self deliverText:[self.outputDecoder decode:buffer length:(NSUInteger)rcout]];
     }
     if (rcerr != LIBSSH2_ERROR_EAGAIN && rcerr > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSUTF8StringEncoding];
-        if (!read) {
-            read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSISOLatin1StringEncoding];
-        }
-        if (read && self.receiveDataBlock) {
-            self.receiveDataBlock(read);
-        }
+        [self deliverText:[self.errorDecoder decode:errorBuffer length:(NSUInteger)rcerr]];
     }
+}
+
+- (void)deliverText:(NSString *)text {
+    // empty while a read only held the start of a character
+    if ([text length] < 1 || !self.receiveDataBlock) { return; }
+    self.receiveDataBlock(text);
 }
 
 - (void)unsafeChannelWrite {
@@ -265,6 +264,9 @@
         if ([channelTeardownDeadline timeIntervalSinceNow] < 0) { break; }
         usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
     }
+    // before the termination block, which lets the caller read its result
+    [self deliverText:[self.outputDecoder finish]];
+    [self deliverText:[self.errorDecoder finish]];
     if (self.terminationBlock) { self.terminationBlock(); }
     self.terminationBlock = NULL;
 }
