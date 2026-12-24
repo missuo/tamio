@@ -113,10 +113,15 @@
     long rcout = libssh2_channel_read(self.representedChannel, buffer, BUFFER_SIZE);
     long rcerr = libssh2_channel_read_stderr(self.representedChannel, errorBuffer, BUFFER_SIZE);
 
+    // 0 is the default: UTF-8. A server whose commands print in another code
+    // page sets it; a chunk that does not decode in it falls back to Latin-1
+    // so no byte is dropped.
+    NSStringEncoding encoding = self.outputEncoding != 0 ? (NSStringEncoding)self.outputEncoding : NSUTF8StringEncoding;
+
     if (rcout != LIBSSH2_ERROR_EAGAIN && rcout > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
+        NSString *read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:encoding];
         if (!read) {
-            // a chunk holding invalid or split UTF-8 must not be dropped nor passed as nil
+            // a chunk holding invalid or split text must not be dropped nor passed as nil
             read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
         }
         if (read && self.receiveDataBlock) {
@@ -124,7 +129,7 @@
         }
     }
     if (rcerr != LIBSSH2_ERROR_EAGAIN && rcerr > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSUTF8StringEncoding];
+        NSString *read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:encoding];
         if (!read) {
             read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSISOLatin1StringEncoding];
         }

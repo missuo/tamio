@@ -26,11 +26,47 @@ enum AgentRunner {
     static let outputCap = 1_000_000
     static let marker = "__TAMIO_EXIT__"
 
-    /// `sh -c` with the command quoted; sudo -n never waits for a password.
-    static func wrap(_ command: String, sudo: Bool) -> String {
-        let quoted = "'" + command.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let run = sudo ? "sudo -n sh -c \(quoted)" : "sh -c \(quoted)"
-        return "\(run) 2>&1; printf '\\n\(marker)%d\\n' $?"
+    /// What `run` sends on the wire: the command wrapped in the server's
+    /// shell, and its exit code printed after it under the marker.
+    /// POSIX (the default) is `sh -c` with the command quoted; `sudo -n`
+    /// never waits for a password. `cmd` is a Windows server whose login
+    /// shell has no `sh`: the command is typed into its own `cmd /c`, the
+    /// exit code comes from `%errorlevel%`, and `sudo` is ignored because a
+    /// Windows login has no root.
+    ///
+    /// `cmd` and `powershell` both belong to a Windows login, so `sudo` is
+    /// ignored for either. Both also switch the console to the code page of
+    /// the server's output encoding (`chcp`, 65001 for the UTF-8 default)
+    /// before the command: the exec channel decodes the bytes with that
+    /// encoding, and a Chinese Windows login starts in its ANSI code page
+    /// (GBK/CP936), so anything printed there would arrive garbled. `>nul`
+    /// and `Out-Null` keep the switch itself silent.
+    static func wrap(_ command: String, sudo: Bool, shell: String, outputEncoding: String) -> String {
+        let codePage = AgentEncoding.codePage(outputEncoding)
+        switch shell {
+        case "cmd":
+            // No outer quotes: the login shell is cmd itself, so the whole
+            // text is one command line it parses as cmd. %errorlevel% is
+            // the last command's exit code; a command with `"` inside cannot
+            // round-trip, such a one should be a saved batch file the agent
+            // runs as `cmd /c <file>`.
+            let prefix = codePage.map { "chcp \($0) >nul & " } ?? ""
+            let body = "\(prefix)\(command) 2>&1 & echo \(marker)%errorlevel%"
+            return "cmd /c \(body)"
+        case "powershell":
+            // The login shell is powershell.exe; its -Command takes a
+            // double-quoted string, so embedded quotes become "". The exit
+            // code the wrapper reports is the last command's $LASTEXITCODE.
+            let prefix = codePage.map { "chcp \($0) 2>&1 | Out-Null; " } ?? ""
+            let body = prefix + command
+                .replacingOccurrences(of: "\"", with: "\"\"")
+                + "; echo \"\(marker)$LASTEXITCODE\""
+            return "powershell -NoProfile -NonInteractive -Command \"\(body)\""
+        default:
+            let quoted = "'" + command.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            let run = sudo ? "sudo -n sh -c \(quoted)" : "sh -c \(quoted)"
+            return "\(run) 2>&1; printf '\\n\(marker)%d\\n' $?"
+        }
     }
 
     /// Splits the marker off the output.
@@ -47,9 +83,12 @@ enum AgentRunner {
     static func run(command: String, on machines: [RDMachine], sudo: Bool, timeout: Double, concurrency: Int) async -> [AgentRunResult] {
         let store = TamioStore.shared
         let jobs = machines.map { machine in
-            (machine: machine, identity: store.associatedIdentity(for: machine), timeout: store.timeoutNumber)
+            // Each server wraps in its own shell: a Windows box types into
+            // `cmd /c`, every other server into the POSIX `sh -c`.
+            (machine: machine, identity: store.associatedIdentity(for: machine),
+             timeout: store.timeoutNumber,
+             script: wrap(command, sudo: sudo, shell: machine.agentShell, outputEncoding: machine.agentOutputEncoding))
         }
-        let script = wrap(command, sudo: sudo)
         let limit = max(1, min(concurrency, 32))
         return await withTaskGroup(of: (Int, AgentRunResult).self) { group in
             var results = [AgentRunResult?](repeating: nil, count: jobs.count)
@@ -57,7 +96,7 @@ enum AgentRunner {
             func start(_ index: Int) {
                 let job = jobs[index]
                 group.addTask {
-                    (index, await runOne(script: script, machine: job.machine, identity: job.identity, connectTimeout: job.timeout, timeout: timeout))
+                    (index, await runOne(script: job.script, machine: job.machine, identity: job.identity, connectTimeout: job.timeout, timeout: timeout))
                 }
             }
             while next < min(limit, jobs.count) { start(next); next += 1 }

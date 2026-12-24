@@ -11,11 +11,15 @@ import NSRemoteShell
 public extension NSRemoteShell {
     /// Returns a shell preconfigured with the machine's address and port.
     /// An unparsable port keeps the historical 0 value, which simply fails
-    /// to connect and surfaces through the usual error path.
+    /// to connect and surfaces through the usual error path. The shell also
+    /// carries the server's agent output encoding, so the exec channel
+    /// decodes its bytes with it (0, UTF-8, when the server has none).
     @discardableResult
     static func configured(for machine: RDMachine, timeout: NSNumber) -> NSRemoteShell {
-        configured(host: machine.remoteAddress, port: machine.remotePort, timeout: timeout)
+        let shell: NSRemoteShell = configured(host: machine.remoteAddress, port: machine.remotePort, timeout: timeout)
             .setupProxyCommand(machine.proxyCommand)
+        shell.outputEncoding = AgentEncoding.stringEncoding(machine.agentOutputEncoding)
+        return shell
     }
 
     /// Returns a shell preconfigured with the given address and port string.

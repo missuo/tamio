@@ -132,6 +132,30 @@ public struct RDMachine: Codable, Identifiable, Equatable, Sendable {
         get { attachment["auth"] == "none" }
         set { attachment["auth"] = newValue ? "none" : nil }
     }
+    /// The shell agent commands wrap in, on servers whose login shell is not
+    /// a POSIX shell: "cmd" or "powershell" for a Windows box. Empty uses the
+    /// POSIX wrap (`sh -c`), so servers saved before the option existed keep
+    /// running exactly as they always have.
+    public var agentShell: String {
+        get { attachment["agent.shell"] ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            attachment["agent.shell"] = ["cmd", "powershell"].contains(trimmed) ? trimmed : nil
+        }
+    }
+
+    /// The character encoding this server's agent command output arrives in:
+    /// an IANA name ("gbk", "gb18030", "big5", …) or "" for UTF-8, the
+    /// default. The wrap switches the console to the matching code page and
+    /// the exec channel decodes with it, so a Windows server printing in GBK
+    /// is not mojibake. The terminal is not affected.
+    public var agentOutputEncoding: String {
+        get { attachment["agent.outputEncoding"] ?? "" }
+        set {
+            let trimmed = AgentEncoding.normalized(newValue)
+            attachment["agent.outputEncoding"] = trimmed.isEmpty ? nil : trimmed
+        }
+    }
 
     // convince
 

@@ -26,6 +26,12 @@ typedef CGSize (^NSRemoteChannelTerminalSizeBlock)(void);
 
 @property (nonatomic, readonly, assign) int exitStatus;
 
+/// The encoding received bytes are decoded with before they reach the
+/// receive block: an NSStringEncoding, 0 for UTF-8 (the default). The shell
+/// that owns the channel sets it, so a server whose commands print in, say,
+/// GBK is decoded as GBK instead of arriving as mojibake.
+@property (nonatomic, assign) NSUInteger outputEncoding;
+
 - (instancetype)initWithRepresentedSession:(LIBSSH2_SESSION*)representedSession
                      withRepresentedChanel:(LIBSSH2_CHANNEL*)representedChannel;
 

@@ -30,6 +30,13 @@ public struct AgentHost: Codable, Equatable, Sendable {
     public var lastConnected: String?
     /// The command the connection goes through, empty when it connects directly.
     public var proxyCommand: String
+    /// The shell `run_command` wraps in: "posix" (`sh -c`, the default and
+    /// every server saved before this), "cmd" or "powershell" for a Windows
+    /// login whose shell is `cmd.exe` or `powershell.exe`.
+    public var shell: String
+    /// The encoding `run_command` decodes this server's output with: an IANA
+    /// name ("gbk", "gb18030", …) or "utf-8", the default.
+    public var encoding: String
 
     /// Built on the main thread, from the store.
     @MainActor
@@ -60,6 +67,8 @@ public struct AgentHost: Codable, Equatable, Sendable {
             ? ISO8601DateFormatter().string(from: machine.lastConnection)
             : nil
         proxyCommand = machine.proxyCommand
+        shell = machine.agentShell.isEmpty ? "posix" : machine.agentShell
+        encoding = machine.agentOutputEncoding.isEmpty ? "utf-8" : machine.agentOutputEncoding
     }
 
     /// One `Host` block of an ssh_config, with no key or password in it.

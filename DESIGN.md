@@ -1053,6 +1053,22 @@ Notes:
 - `sudo: true` runs `sudo -n sh -c '<command>'`. If sudo needs a password and the
   host's identity has one saved, Tamio feeds it on stdin itself, so the password
   never goes to the agent. Otherwise the host returns a clear error.
+- The host's `shell` chooses the wrap instead of the POSIX one: `"cmd"` runs
+  `cmd /c chcp <code page> >nul & <command> 2>&1 & echo __TAMIO_EXIT__%errorlevel%`
+  and `"powershell"` runs `powershell -NoProfile -NonInteractive -Command
+  "chcp <code page> 2>&1 | Out-Null; <command>; echo __TAMIO_EXIT__$LASTEXITCODE"`,
+  for a Windows server whose login shell has no `sh`. `sudo` is ignored for
+  either. A command with `"` inside cannot round-trip through the `cmd` wrap;
+  such one is a saved batch file the agent runs as `cmd /c <file>`. The
+  default stays POSIX, so no existing host changes.
+- The host's `encoding` (an IANA name, `""` for UTF-8) decides both sides of
+  the exec path: the Windows wraps `chcp` the console to the matching code
+  page (65001, 936, 54936, 950, 932, 949, 1252) and the exec channel decodes
+  the bytes with the same encoding, so a Chinese Windows login starting in
+  its ANSI code page (GBK/CP936) no longer reaches the agent as mojibake. A
+  name CoreFoundation resolves but with no known code page changes only the
+  decoding. The interactive terminal is unaffected: its bytes pass through
+  as typed.
 - Output per host is capped (1 MB, then the tail is kept and a flag says it was
   truncated). Long jobs keep running after the call returns, and the agent polls
   `get_job`.
