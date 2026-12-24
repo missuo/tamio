@@ -184,12 +184,27 @@ final class AgentServerTests: XCTestCase {
     }
 
     func testTheExitCodeIsReadFromTheMarker() {
-        let wrapped = AgentRunner.wrap("echo 'hi'; false", sudo: true)
+        let wrapped = AgentRunner.wrap("echo 'hi'; false", sudo: true, shell: "")
         XCTAssertTrue(wrapped.hasPrefix("sudo -n sh -c 'echo '\\''hi'\\''; false'"))
         let parsed = AgentRunner.parse("hi\r\n\n__TAMIO_EXIT__1\r\n")
         XCTAssertEqual(parsed.exitCode, 1)
         XCTAssertEqual(parsed.output, "hi\n")
         XCTAssertNil(AgentRunner.parse("no marker").exitCode)
+    }
+
+    func testWindowsShellsWrapForTheirOwnShell() {
+        // cmd: the command goes into a plain `cmd /c` line, its exit code
+        // from %errorlevel%; sudo is ignored (a Windows login has no root).
+        let cmd = AgentRunner.wrap("ipconfig", sudo: true, shell: "cmd")
+        XCTAssertEqual(cmd, "cmd /c ipconfig 2>&1 & echo __TAMIO_EXIT__%errorlevel%")
+        // powershell: -Command takes a double-quoted string, exit code from
+        // $LASTEXITCODE; embedded quotes are doubled.
+        let powershell = AgentRunner.wrap("Get-Service \"a b\"", sudo: false, shell: "powershell")
+        XCTAssertEqual(powershell, "powershell -NoProfile -NonInteractive -Command \"Get-Service \"\"a b\"\"; echo \"__TAMIO_EXIT__$LASTEXITCODE\"\"")
+        // The marker parsing is the same for every shell.
+        let parsed = AgentRunner.parse("Volume 1\r\n__TAMIO_EXIT__0")
+        XCTAssertEqual(parsed.exitCode, 0)
+        XCTAssertEqual(parsed.output, "Volume 1")
     }
 
     func testMetricsPrewarmsAndReadsFromEnvironment() async {

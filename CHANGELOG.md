@@ -13,6 +13,9 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Added
+- **Agent commands can run on Windows servers.** Servers get an "Agent shell" advanced option — POSIX (the default, `sh -c`), `cmd` or `powershell` — so `run_command` and `run_snippet` work on a Windows box whose login shell has no `sh`: the command is typed into the server's own `cmd /c` or `powershell -Command`, with the exit code read from `%errorlevel%` or `$LASTEXITCODE`. The option shows in the server editor's advanced section and as a `shell` field on the agent's `add_host` / `update_host`; `sudo` is ignored on a Windows shell. Existing servers keep the POSIX wrap.
+
 ### Changed
 - **Home's group filter on iOS and iPadOS is a menu at the top left.** The All / group strip above the cards is gone; a button where Select used to be shows the current group and opens a menu of All and every group, the current one checked. It appears only once a server has a group, and Home's cards now always fill the screen like Servers.
 

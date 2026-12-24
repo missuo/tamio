@@ -36,6 +36,9 @@ struct ServerDraft: Equatable {
     var comment = ""
     var proxyCommand = ""
     var shellIntegration = false
+    /// The shell agent commands wrap in: "" (the default, `sh -c`), "cmd"
+    /// or "powershell" for a Windows login.
+    var agentShell = ""
 }
 
 @MainActor
@@ -89,6 +92,8 @@ final class ServerEditorViewController: NSViewController {
     private let snippetPopUp = NSPopUpButton()
     private let commentField = RXStyledTextField(placeholder: String(localized: "Optional"))
     private let proxyField = RXStyledTextField(placeholder: "cloudflared access ssh --hostname %h", monospaced: true)
+    private let agentShellPopUp = NSPopUpButton()
+    private let agentShellHelp = NSTextField.rxLabel(String(localized: "Which shell agent commands run in. POSIX is `sh -c`, the default. A Windows server whose login shell is `cmd.exe` uses `cmd`, one running `powershell.exe` uses `powershell`. Commands the agent runs on this server follow the choice; the terminal and Files are not affected."), font: .rxHelp, color: .rxInkSecondary, wraps: true)
     private let shellIntegrationSwitch = NSSwitch()
     private let bannerField = RXValueFieldView("", placeholder: String(localized: "None"), monospaced: true)
 
@@ -388,6 +393,8 @@ final class ServerEditorViewController: NSViewController {
         snippetPopUp.action = #selector(snippetPopUpChanged)
         commentField.onChange = { [weak self] in self?.draft.comment = $0 }
         proxyField.onChange = { [weak self] in self?.draft.proxyCommand = $0 }
+        agentShellPopUp.target = self
+        agentShellPopUp.action = #selector(agentShellChanged)
         shellIntegrationSwitch.controlSize = .small
         shellIntegrationSwitch.target = self
         shellIntegrationSwitch.action = #selector(shellIntegrationToggled)
@@ -403,6 +410,8 @@ final class ServerEditorViewController: NSViewController {
             makeIndented(NSTextField.rxLabel(String(localized: "The connection goes through this command instead of directly to the address. %h is the address and %p the port. Leave empty to connect directly."), font: .rxHelp, color: .rxInkSecondary, wraps: true)),
             makeLabeledRow(String(localized: "Shell integration"), makeHStack([shellIntegrationSwitch, NSView()])),
             makeIndented(NSTextField.rxLabel(String(localized: "Files follows the terminal's folder. Each new terminal types a line that has bash, zsh or fish tell Tamio its folder at every prompt; nothing is changed on the server."), font: .rxHelp, color: .rxInkSecondary, wraps: true)),
+            makeLabeledRow(String(localized: "Agent shell"), makeHStack([agentShellPopUp, NSView()])),
+            makeIndented(agentShellHelp),
         ]
         for r in advRows {
             advancedStack.addArrangedSubview(r)
@@ -500,8 +509,9 @@ final class ServerEditorViewController: NSViewController {
         draft.startupSnippet = read.startupSnippet
         draft.proxyCommand = read.proxyCommand
         draft.shellIntegration = read.shellIntegration
+        draft.agentShell = read.agentShell
         banner = read.lastBanner
-        showsAdvanced = read.startupSnippet != nil || !read.comment.isEmpty || !read.startsInHomeFolder || !read.proxyCommand.isEmpty || read.shellIntegration
+        showsAdvanced = read.startupSnippet != nil || !read.comment.isEmpty || !read.startsInHomeFolder || !read.proxyCommand.isEmpty || read.shellIntegration || !read.agentShell.isEmpty
 
         let identity = read.associatedIdentity.flatMap(UUID.init(uuidString:)).map { store.identityGroup[$0] }
         let user = read.loginUsername(with: identity)
@@ -582,6 +592,18 @@ final class ServerEditorViewController: NSViewController {
         } else {
             snippetPopUp.selectItem(at: 0)
         }
+
+        agentShellPopUp.removeAllItems()
+        agentShellPopUp.addItem(withTitle: String(localized: "POSIX (default)"))
+        agentShellPopUp.lastItem?.representedObject = ""
+        agentShellPopUp.addItem(withTitle: "cmd")
+        agentShellPopUp.lastItem?.representedObject = "cmd"
+        agentShellPopUp.addItem(withTitle: "powershell")
+        agentShellPopUp.lastItem?.representedObject = "powershell"
+        let shellIndex = draft.agentShell == "cmd" ? 1 : draft.agentShell == "powershell" ? 2 : 0
+        agentShellPopUp.selectItem(at: shellIndex)
+        agentShellHelp.isHidden = draft.agentShell.isEmpty
+
         updateCredentialNotes()
     }
 
@@ -658,6 +680,11 @@ final class ServerEditorViewController: NSViewController {
         draft.shellIntegration = (shellIntegrationSwitch.state == .on)
     }
 
+    @objc private func agentShellChanged() {
+        draft.agentShell = agentShellPopUp.titleOfSelectedItem ?? ""
+        agentShellHelp.isHidden = draft.agentShell.isEmpty
+    }
+
     private func openNewKeySheet() {
         SheetPresenter.presentController(size: CGSize(width: 540, height: 600)) { [weak self] dismiss in
             IdentityEditorSheetController { created in
@@ -728,6 +755,7 @@ final class ServerEditorViewController: NSViewController {
         target.startupSnippet = draft.startupSnippet
         target.proxyCommand = draft.proxyCommand
         target.shellIntegration = draft.shellIntegration
+        target.agentShell = draft.agentShell
 
         let previousPrivate = existingPrivateIdentity
         let identity = credentialsToUse()

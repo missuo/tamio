@@ -132,6 +132,17 @@ public struct RDMachine: Codable, Identifiable, Equatable, Sendable {
         get { attachment["auth"] == "none" }
         set { attachment["auth"] = newValue ? "none" : nil }
     }
+    /// The shell agent commands wrap in, on servers whose login shell is not
+    /// a POSIX shell: "cmd" or "powershell" for a Windows box. Empty uses the
+    /// POSIX wrap (`sh -c`), so servers saved before the option existed keep
+    /// running exactly as they always have.
+    public var agentShell: String {
+        get { attachment["agent.shell"] ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            attachment["agent.shell"] = ["cmd", "powershell"].contains(trimmed) ? trimmed : nil
+        }
+    }
 
     // convince
 

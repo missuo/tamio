@@ -21280,6 +21280,22 @@
         }
       }
     },
+    "Agent shell": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent shell"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体 Shell"
+          }
+        }
+      }
+    },
     "Keep Both": {
       "localizations": {
         "en": {
@@ -21296,6 +21312,22 @@
         }
       }
     },
+    "POSIX (default)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "POSIX (default)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "POSIX（默认）"
+          }
+        }
+      }
+    },
     "Skip": {
       "localizations": {
         "en": {
@@ -21308,6 +21340,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "跳过"
+          }
+        }
+      }
+    },
+    "Which shell agent commands run in. POSIX is `sh -c`, the default. A Windows server whose login shell is `cmd.exe` uses `cmd`, one running `powershell.exe` uses `powershell`. Commands the agent runs on this server follow the choice; the terminal and Files are not affected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which shell agent commands run in. POSIX is `sh -c`, the default. A Windows server whose login shell is `cmd.exe` uses `cmd`, one running `powershell.exe` uses `powershell`. Commands the agent runs on this server follow the choice; the terminal and Files are not affected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理命令使用哪种 shell 运行。POSIX 即 `sh -c`，是默认值。登录 shell 为 `cmd.exe` 的 Windows 服务器选 `cmd`，运行 `powershell.exe` 的选 `powershell`。代理在此服务器上运行的命令会跟随此选择；终端与文件传输不受影响。"
           }
         }
       }

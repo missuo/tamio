@@ -109,6 +109,7 @@ enum AgentTools {
         "password": describe(string, "Password to sign in with, kept with this server. Write-only: never returned"),
         "auth": describe(string, "\"none\": sign in with no password or key, for a server that trusts the connection itself, such as Tailscale SSH. Otherwise give identity or password"),
         "proxy_command": describe(string, "A command the connection goes through instead of a direct TCP connection, as in ssh_config ProxyCommand. %h is the address and %p the port, e.g. \"cloudflared access ssh --hostname %h\". Empty connects directly"),
+        "shell": describe(string, "\"posix\" (default, `sh -c`), \"cmd\" or \"powershell\": the shell run_command wraps its commands in, for a Windows server whose login shell has no `sh`. Setting it to \"posix\" means \"no shell override\""),
     ]
 
     /// The goal a call serves: every step with the same task is one entry
@@ -234,6 +235,15 @@ enum AgentTools {
             if a["tags"] != nil { machine.tags = a["tags"]?.strings ?? [] }
             if let value = a["comment"]?.string { machine.comment = value }
             if let value = a["proxy_command"]?.string { machine.proxyCommand = value }
+            if let value = a["shell"]?.string {
+                // "posix" (or empty) is the default, the same as no shell at all;
+                // giving it back clears a "cmd" or "powershell" override.
+                let shell = value.lowercased().trimmingCharacters(in: .whitespaces)
+                guard shell.isEmpty || shell == "posix" || shell == "cmd" || shell == "powershell" else {
+                    throw AgentToolError("shell can only be \"posix\" (the default), \"cmd\" or \"powershell\".")
+                }
+                machine.agentShell = (shell.isEmpty || shell == "posix") ? "" : shell
+            }
             // auth takes one value, "none"; a key or a password comes as
             // identity or password instead.
             let withoutCredentials: Bool
@@ -266,6 +276,7 @@ enum AgentTools {
                 a["password"] != nil ? "a password (hidden)" : nil,
                 withoutCredentials ? "no password or key" : nil,
                 machine.proxyCommand.isEmpty ? nil : "proxy command \(machine.proxyCommand)",
+                machine.agentShell.isEmpty ? nil : "shell \(machine.agentShell)",
             ].compactMap { $0 }.joined(separator: "\n")
             try await server.requireApproval(AgentRequest(
                 client: client, tool: name,
