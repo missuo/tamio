@@ -184,7 +184,7 @@ final class AgentServerTests: XCTestCase {
     }
 
     func testTheExitCodeIsReadFromTheMarker() {
-        let wrapped = AgentRunner.wrap("echo 'hi'; false", sudo: true, shell: "")
+        let wrapped = AgentRunner.wrap("echo 'hi'; false", sudo: true, shell: "", outputEncoding: "")
         XCTAssertTrue(wrapped.hasPrefix("sudo -n sh -c 'echo '\\''hi'\\''; false'"))
         let parsed = AgentRunner.parse("hi\r\n\n__TAMIO_EXIT__1\r\n")
         XCTAssertEqual(parsed.exitCode, 1)
@@ -195,16 +195,38 @@ final class AgentServerTests: XCTestCase {
     func testWindowsShellsWrapForTheirOwnShell() {
         // cmd: the command goes into a plain `cmd /c` line, its exit code
         // from %errorlevel%; sudo is ignored (a Windows login has no root).
-        let cmd = AgentRunner.wrap("ipconfig", sudo: true, shell: "cmd")
-        XCTAssertEqual(cmd, "cmd /c ipconfig 2>&1 & echo __TAMIO_EXIT__%errorlevel%")
+        // The wrap first switches the console to the encoding's code page:
+        // the exec channel decodes the bytes with that encoding, and a
+        // Chinese login starts in GBK, so output printed there would
+        // otherwise arrive garbled. UTF-8 (the default) is code page 65001.
+        let cmd = AgentRunner.wrap("ipconfig", sudo: true, shell: "cmd", outputEncoding: "")
+        XCTAssertEqual(cmd, "cmd /c chcp 65001 >nul & ipconfig 2>&1 & echo __TAMIO_EXIT__%errorlevel%")
         // powershell: -Command takes a double-quoted string, exit code from
-        // $LASTEXITCODE; embedded quotes are doubled.
-        let powershell = AgentRunner.wrap("Get-Service \"a b\"", sudo: false, shell: "powershell")
-        XCTAssertEqual(powershell, "powershell -NoProfile -NonInteractive -Command \"Get-Service \"\"a b\"\"; echo \"__TAMIO_EXIT__$LASTEXITCODE\"\"")
+        // $LASTEXITCODE; embedded quotes are doubled; chcp goes to Out-Null.
+        let powershell = AgentRunner.wrap("Get-Service \"a b\"", sudo: false, shell: "powershell", outputEncoding: "")
+        XCTAssertEqual(powershell, "powershell -NoProfile -NonInteractive -Command \"chcp 65001 2>&1 | Out-Null; Get-Service \"\"a b\"\"; echo \"__TAMIO_EXIT__$LASTEXITCODE\"\"")
+        // A server set to GBK switches the console to 936 instead, and the
+        // channel decodes its output as GBK.
+        let gbk = AgentRunner.wrap("ipconfig", sudo: false, shell: "cmd", outputEncoding: "gbk")
+        XCTAssertEqual(gbk, "cmd /c chcp 936 >nul & ipconfig 2>&1 & echo __TAMIO_EXIT__%errorlevel%")
         // The marker parsing is the same for every shell.
         let parsed = AgentRunner.parse("Volume 1\r\n__TAMIO_EXIT__0")
         XCTAssertEqual(parsed.exitCode, 0)
         XCTAssertEqual(parsed.output, "Volume 1")
+    }
+
+    func testAgentOutputEncodingResolves() {
+        XCTAssertEqual(AgentEncoding.codePage(""), 65001)
+        XCTAssertEqual(AgentEncoding.codePage("UTF-8"), 65001)
+        XCTAssertEqual(AgentEncoding.codePage("gbk"), 936)
+        XCTAssertEqual(AgentEncoding.codePage("big5"), 950)
+        XCTAssertNil(AgentEncoding.codePage("not-a-charset"))
+        // 0 is the channel's "UTF-8" default; a name resolves through
+        // CoreFoundation's IANA table, and GBK really decodes GBK bytes.
+        XCTAssertEqual(AgentEncoding.stringEncoding(""), 0)
+        XCTAssertEqual(AgentEncoding.stringEncoding("nonsense"), 0)
+        let gbk = String.Encoding(rawValue: AgentEncoding.stringEncoding("gbk"))
+        XCTAssertEqual(String(bytes: [0xD6, 0xD0, 0xCE, 0xC4], encoding: gbk), "中文")
     }
 
     func testMetricsPrewarmsAndReadsFromEnvironment() async {

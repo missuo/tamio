@@ -65,7 +65,7 @@ Tamio must be running with **Settings › MCP › MCP server** on (it is by defa
 | `get_metrics` | Live CPU, memory, disk, load, network, traffic, OS |
 | `export_ssh_config` | `Host` blocks, no keys |
 | `run_command` / `run_snippet` | Run on servers; exit code and output per server |
-| `add_host` / `update_host` / `remove_host` | Manage servers (`password` is write-only; `"auth": "none"` signs in with no password or key; `proxy_command` sets an `ssh_config` `ProxyCommand`; `shell` picks the shell commands wrap in) |
+| `add_host` / `update_host` / `remove_host` | Manage servers (`password` is write-only; `"auth": "none"` signs in with no password or key; `proxy_command` sets an `ssh_config` `ProxyCommand`; `shell` picks the shell commands wrap in; `encoding` picks the character set command output is decoded with) |
 | `list_identities` / `add_identity` / `remove_identity` | SSH keys; public keys only |
 | `list_snippets` / `add_snippet` / `update_snippet` / `remove_snippet` | Saved commands |
 | `list_port_forwards` / `add_port_forward` / `start_port_forward` / `stop_port_forward` / `remove_port_forward` | Tunnels through a server |
@@ -92,7 +92,10 @@ Give `add_host` or `update_host` a `proxy_command` with `%h` for the server's
 
 ## Example: a Windows server
 
-A Windows login shell has no `sh`, so `run_command` fails with "The command ended without an exit code" unless the server's `shell` is set. `shell` is `"posix"` (default, `sh -c`), `"cmd"` (runs `cmd /c <command> 2>&1 & echo __TAMIO_EXIT__%errorlevel%`), or `"powershell"` (runs `powershell -NoProfile -NonInteractive -Command "<command>; echo __TAMIO_EXIT__$LASTEXITCODE"`). `sudo` is ignored on Windows shells. Commands with `"` inside cannot round-trip through the `cmd` wrap: save them as a batch file and run `cmd /c <file>`.
+A Windows login shell has no `sh`, so `run_command` fails with "The command ended without an exit code" unless the server's `shell` is set. `shell` is `"posix"` (default, `sh -c`), `"cmd"` (runs `cmd /c chcp <code page> >nul & <command> 2>&1 & echo __TAMIO_EXIT__%errorlevel%`), or `"powershell"` (runs `powershell -NoProfile -NonInteractive -Command "chcp <code page> 2>&1 | Out-Null; <command>; echo \"__TAMIO_EXIT__$LASTEXITCODE\""`). `sudo` is ignored on Windows shells. Commands with `"` inside cannot round-trip through the `cmd` wrap: save them as a batch file and run `cmd /c <file>`.
+
+The wrap's `chcp` switches the console to the code page of the server's `encoding` (an IANA name on `add_host`/`update_host`; `""` is UTF-8, the default): 65001 for UTF-8, 936 for GBK, 54936 for GB18030, 950 for Big5, 932 for Shift-JIS, 949 for EUC-KR, 1252 for Windows-1252. The exec channel decodes the output with the same encoding, so a Chinese Windows login that starts in GBK/CP936 no longer reaches the agent as mojibake. Any other IANA name changes only the decoding (the console is left alone). The interactive terminal is not affected.
 
 - `update_host {"host": "win-01", "shell": "cmd"}` makes `run_command {"targets": {"hosts": ["win-01"]}, "command": "ipconfig"}` work
-- Back to the default: `update_host {"host": "win-01", "shell": "posix"}`
+- `update_host {"host": "win-01", "encoding": "gbk"}` keeps the console in CP936 and decodes the output as GBK
+- Back to the defaults: `update_host {"host": "win-01", "shell": "posix", "encoding": ""}`

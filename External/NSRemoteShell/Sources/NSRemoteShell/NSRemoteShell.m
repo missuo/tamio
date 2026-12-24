@@ -1286,6 +1286,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     }
     NSRemoteChannel *channelObject = [[NSRemoteChannel alloc] initWithRepresentedSession:session
                                                                    withRepresentedChanel:channel];
+    channelObject.outputEncoding = self.outputEncoding;
     
     BOOL channelStartupCompleted = NO;
     date = [[NSDate alloc] initWithTimeIntervalSinceNow:[self.operationTimeout intValue]];

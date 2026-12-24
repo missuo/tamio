@@ -39,6 +39,9 @@ struct ServerDraft: Equatable {
     /// The shell agent commands wrap in: "" (the default, `sh -c`), "cmd"
     /// or "powershell" for a Windows login.
     var agentShell = ""
+    /// The encoding agent command output arrives in: an IANA name ("gbk",
+    /// …) or "" (the default, UTF-8).
+    var agentOutputEncoding = ""
 }
 
 @MainActor
@@ -94,6 +97,8 @@ final class ServerEditorViewController: NSViewController {
     private let proxyField = RXStyledTextField(placeholder: "cloudflared access ssh --hostname %h", monospaced: true)
     private let agentShellPopUp = NSPopUpButton()
     private let agentShellHelp = NSTextField.rxLabel(String(localized: "Which shell agent commands run in. POSIX is `sh -c`, the default. A Windows server whose login shell is `cmd.exe` uses `cmd`, one running `powershell.exe` uses `powershell`. Commands the agent runs on this server follow the choice; the terminal and Files are not affected."), font: .rxHelp, color: .rxInkSecondary, wraps: true)
+    private let agentEncodingPopUp = NSPopUpButton()
+    private let agentEncodingHelp = NSTextField.rxLabel(String(localized: "The encoding this server's command output arrives in. The agent switches the console to the matching code page and decodes the output with it, so a Windows server printing in GBK is not garbled. UTF-8 is the default; the terminal and Files are not affected."), font: .rxHelp, color: .rxInkSecondary, wraps: true)
     private let shellIntegrationSwitch = NSSwitch()
     private let bannerField = RXValueFieldView("", placeholder: String(localized: "None"), monospaced: true)
 
@@ -395,6 +400,8 @@ final class ServerEditorViewController: NSViewController {
         proxyField.onChange = { [weak self] in self?.draft.proxyCommand = $0 }
         agentShellPopUp.target = self
         agentShellPopUp.action = #selector(agentShellChanged)
+        agentEncodingPopUp.target = self
+        agentEncodingPopUp.action = #selector(agentEncodingChanged)
         shellIntegrationSwitch.controlSize = .small
         shellIntegrationSwitch.target = self
         shellIntegrationSwitch.action = #selector(shellIntegrationToggled)
@@ -412,6 +419,8 @@ final class ServerEditorViewController: NSViewController {
             makeIndented(NSTextField.rxLabel(String(localized: "Files follows the terminal's folder. Each new terminal types a line that has bash, zsh or fish tell Tamio its folder at every prompt; nothing is changed on the server."), font: .rxHelp, color: .rxInkSecondary, wraps: true)),
             makeLabeledRow(String(localized: "Agent shell"), makeHStack([agentShellPopUp, NSView()])),
             makeIndented(agentShellHelp),
+            makeLabeledRow(String(localized: "Agent output encoding"), makeHStack([agentEncodingPopUp, NSView()])),
+            makeIndented(agentEncodingHelp),
         ]
         for r in advRows {
             advancedStack.addArrangedSubview(r)
@@ -510,8 +519,9 @@ final class ServerEditorViewController: NSViewController {
         draft.proxyCommand = read.proxyCommand
         draft.shellIntegration = read.shellIntegration
         draft.agentShell = read.agentShell
+        draft.agentOutputEncoding = read.agentOutputEncoding
         banner = read.lastBanner
-        showsAdvanced = read.startupSnippet != nil || !read.comment.isEmpty || !read.startsInHomeFolder || !read.proxyCommand.isEmpty || read.shellIntegration || !read.agentShell.isEmpty
+        showsAdvanced = read.startupSnippet != nil || !read.comment.isEmpty || !read.startsInHomeFolder || !read.proxyCommand.isEmpty || read.shellIntegration || !read.agentShell.isEmpty || !read.agentOutputEncoding.isEmpty
 
         let identity = read.associatedIdentity.flatMap(UUID.init(uuidString:)).map { store.identityGroup[$0] }
         let user = read.loginUsername(with: identity)
@@ -604,6 +614,25 @@ final class ServerEditorViewController: NSViewController {
         agentShellPopUp.selectItem(at: shellIndex)
         agentShellHelp.isHidden = draft.agentShell.isEmpty
 
+        // A server saved with an encoding outside the list (the agent's
+        // add_host takes any name CoreFoundation resolves) keeps it as an
+        // extra item, so opening and saving does not silently drop it.
+        let encodingValues = ["", "gbk", "gb18030", "big5", "shift_jis", "euc_kr", "windows-1252"]
+        let encodingTitles = [String(localized: "UTF-8 (default)"), "GBK (CP936)", "GB18030", "Big5 (CP950)", "Shift-JIS (CP932)", "EUC-KR (CP949)", "Windows-1252"]
+        var values = encodingValues
+        var titles = encodingTitles
+        if !values.contains(draft.agentOutputEncoding) {
+            values.append(draft.agentOutputEncoding)
+            titles.append(draft.agentOutputEncoding)
+        }
+        agentEncodingPopUp.removeAllItems()
+        for (title, value) in zip(titles, values) {
+            agentEncodingPopUp.addItem(withTitle: title)
+            agentEncodingPopUp.lastItem?.representedObject = value
+        }
+        agentEncodingPopUp.selectItem(at: values.firstIndex(of: draft.agentOutputEncoding) ?? 0)
+        agentEncodingHelp.isHidden = draft.agentOutputEncoding.isEmpty
+
         updateCredentialNotes()
     }
 
@@ -685,6 +714,11 @@ final class ServerEditorViewController: NSViewController {
         agentShellHelp.isHidden = draft.agentShell.isEmpty
     }
 
+    @objc private func agentEncodingChanged() {
+        draft.agentOutputEncoding = agentEncodingPopUp.selectedItem?.representedObject as? String ?? ""
+        agentEncodingHelp.isHidden = draft.agentOutputEncoding.isEmpty
+    }
+
     private func openNewKeySheet() {
         SheetPresenter.presentController(size: CGSize(width: 540, height: 600)) { [weak self] dismiss in
             IdentityEditorSheetController { created in
@@ -756,6 +790,7 @@ final class ServerEditorViewController: NSViewController {
         target.proxyCommand = draft.proxyCommand
         target.shellIntegration = draft.shellIntegration
         target.agentShell = draft.agentShell
+        target.agentOutputEncoding = draft.agentOutputEncoding
 
         let previousPrivate = existingPrivateIdentity
         let identity = credentialsToUse()

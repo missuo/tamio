@@ -110,6 +110,7 @@ enum AgentTools {
         "auth": describe(string, "\"none\": sign in with no password or key, for a server that trusts the connection itself, such as Tailscale SSH. Otherwise give identity or password"),
         "proxy_command": describe(string, "A command the connection goes through instead of a direct TCP connection, as in ssh_config ProxyCommand. %h is the address and %p the port, e.g. \"cloudflared access ssh --hostname %h\". Empty connects directly"),
         "shell": describe(string, "\"posix\" (default, `sh -c`), \"cmd\" or \"powershell\": the shell run_command wraps its commands in, for a Windows server whose login shell has no `sh`. Setting it to \"posix\" means \"no shell override\""),
+        "encoding": describe(string, "A character set name CoreFoundation resolves, e.g. \"utf-8\" (default), \"gbk\", \"gb18030\", \"big5\", \"shift_jis\", \"euc_kr\" or \"windows-1252\": the encoding the server's command output arrives in. The wrap switches the console to the matching code page and the output is decoded with it, for a Windows server printing in, say, GBK. Empty means \"utf-8\""),
     ]
 
     /// The goal a call serves: every step with the same task is one entry
@@ -244,6 +245,17 @@ enum AgentTools {
                 }
                 machine.agentShell = (shell.isEmpty || shell == "posix") ? "" : shell
             }
+            if let value = a["encoding"]?.string {
+                // Empty is the UTF-8 default; anything else must be a character
+                // set CoreFoundation can resolve, so the channel can decode it.
+                let encoding = value.lowercased().trimmingCharacters(in: .whitespaces)
+                if !encoding.isEmpty {
+                    guard AgentEncoding.stringEncoding(encoding) != 0 else {
+                        throw AgentToolError("encoding can only be a character set name CoreFoundation resolves, such as \"utf-8\", \"gbk\", \"gb18030\", \"big5\", \"shift_jis\", \"euc_kr\" or \"windows-1252\".")
+                    }
+                }
+                machine.agentOutputEncoding = encoding
+            }
             // auth takes one value, "none"; a key or a password comes as
             // identity or password instead.
             let withoutCredentials: Bool
@@ -277,6 +289,7 @@ enum AgentTools {
                 withoutCredentials ? "no password or key" : nil,
                 machine.proxyCommand.isEmpty ? nil : "proxy command \(machine.proxyCommand)",
                 machine.agentShell.isEmpty ? nil : "shell \(machine.agentShell)",
+                machine.agentOutputEncoding.isEmpty ? nil : "encoding \(machine.agentOutputEncoding)",
             ].compactMap { $0 }.joined(separator: "\n")
             try await server.requireApproval(AgentRequest(
                 client: client, tool: name,

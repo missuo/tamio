@@ -65,6 +65,22 @@
         }
       }
     },
+    "Agent output encoding": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent output encoding"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体输出编码"
+          }
+        }
+      }
+    },
     "An Include at %@:%lld uses expansion that cannot be inspected safely.": {
       "localizations": {
         "en": {
@@ -753,6 +769,22 @@
         }
       }
     },
+    "The encoding this server's command output arrives in. The agent switches the console to the matching code page and decodes the output with it, so a Windows server printing in GBK is not garbled. UTF-8 is the default; the terminal and Files are not affected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The encoding this server's command output arrives in. The agent switches the console to the matching code page and decodes the output with it, so a Windows server printing in GBK is not garbled. UTF-8 is the default; the terminal and Files are not affected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台服务器的命令输出所用的编码。智能体会把控制台切换到对应的代码页，并按它解码输出，Windows 服务器以 GBK 打印时就不会乱码。默认为 UTF-8；终端和 Files 不受影响。"
+          }
+        }
+      }
+    },
     "The sidebar's icons are Lucide's (ISC, Lucide contributors; portions MIT, Cole Bemis, from Feather).": {
       "localizations": {
         "en": {
@@ -1165,6 +1197,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "两台所选主机将更新同一台已有服务器。请只选择其中一台。"
+          }
+        }
+      }
+    },
+    "UTF-8 (default)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UTF-8 (default)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UTF-8（默认）"
           }
         }
       }

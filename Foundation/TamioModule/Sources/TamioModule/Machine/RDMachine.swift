@@ -144,6 +144,19 @@ public struct RDMachine: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    /// The character encoding this server's agent command output arrives in:
+    /// an IANA name ("gbk", "gb18030", "big5", …) or "" for UTF-8, the
+    /// default. The wrap switches the console to the matching code page and
+    /// the exec channel decodes with it, so a Windows server printing in GBK
+    /// is not mojibake. The terminal is not affected.
+    public var agentOutputEncoding: String {
+        get { attachment["agent.outputEncoding"] ?? "" }
+        set {
+            let trimmed = AgentEncoding.normalized(newValue)
+            attachment["agent.outputEncoding"] = trimmed.isEmpty ? nil : trimmed
+        }
+    }
+
     // convince
 
     public func isQualifiedForSearch(text: String) -> Bool {

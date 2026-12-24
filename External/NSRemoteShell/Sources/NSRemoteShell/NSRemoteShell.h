@@ -44,6 +44,12 @@ typedef NSArray<NSString *> * _Nullable (^NSRemoteShellHostKeyPreference)(NSStri
 @property (nonatomic, readonly, strong) NSNumber *remotePort;
 @property (nonatomic, readonly, strong) NSNumber *operationTimeout;
 
+/// The encoding exec output is decoded with before it reaches the app: an
+/// NSStringEncoding, 0 for UTF-8 (the default). A server whose commands print
+/// in, say, GBK sets it so the output is not mojibake. Only the exec path
+/// honours it; the terminal decodes as it always has.
+@property (nonatomic, assign) NSUInteger outputEncoding;
+
 @property (nonatomic, readonly, nullable, strong) NSString *resolvedRemoteIpAddress;
 @property (nonatomic, readonly, nullable, strong) NSString *remoteBanner;
 @property (nonatomic, readonly, nullable, strong) NSString *remoteFingerPrint;

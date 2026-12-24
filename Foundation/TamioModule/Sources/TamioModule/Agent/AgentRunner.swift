@@ -35,8 +35,14 @@ enum AgentRunner {
     /// Windows login has no root.
     ///
     /// `cmd` and `powershell` both belong to a Windows login, so `sudo` is
-    /// ignored for either.
-    static func wrap(_ command: String, sudo: Bool, shell: String) -> String {
+    /// ignored for either. Both also switch the console to the code page of
+    /// the server's output encoding (`chcp`, 65001 for the UTF-8 default)
+    /// before the command: the exec channel decodes the bytes with that
+    /// encoding, and a Chinese Windows login starts in its ANSI code page
+    /// (GBK/CP936), so anything printed there would arrive garbled. `>nul`
+    /// and `Out-Null` keep the switch itself silent.
+    static func wrap(_ command: String, sudo: Bool, shell: String, outputEncoding: String) -> String {
+        let codePage = AgentEncoding.codePage(outputEncoding)
         switch shell {
         case "cmd":
             // No outer quotes: the login shell is cmd itself, so the whole
@@ -44,13 +50,15 @@ enum AgentRunner {
             // the last command's exit code; a command with `"` inside cannot
             // round-trip, such a one should be a saved batch file the agent
             // runs as `cmd /c <file>`.
-            let body = "\(command) 2>&1 & echo \(marker)%errorlevel%"
+            let prefix = codePage.map { "chcp \($0) >nul & " } ?? ""
+            let body = "\(prefix)\(command) 2>&1 & echo \(marker)%errorlevel%"
             return "cmd /c \(body)"
         case "powershell":
             // The login shell is powershell.exe; its -Command takes a
             // double-quoted string, so embedded quotes become "". The exit
             // code the wrapper reports is the last command's $LASTEXITCODE.
-            let body = command
+            let prefix = codePage.map { "chcp \($0) 2>&1 | Out-Null; " } ?? ""
+            let body = prefix + command
                 .replacingOccurrences(of: "\"", with: "\"\"")
                 + "; echo \"\(marker)$LASTEXITCODE\""
             return "powershell -NoProfile -NonInteractive -Command \"\(body)\""
@@ -78,7 +86,8 @@ enum AgentRunner {
             // Each server wraps in its own shell: a Windows box types into
             // `cmd /c`, every other server into the POSIX `sh -c`.
             (machine: machine, identity: store.associatedIdentity(for: machine),
-             timeout: store.timeoutNumber, script: wrap(command, sudo: sudo, shell: machine.agentShell))
+             timeout: store.timeoutNumber,
+             script: wrap(command, sudo: sudo, shell: machine.agentShell, outputEncoding: machine.agentOutputEncoding))
         }
         let limit = max(1, min(concurrency, 32))
         return await withTaskGroup(of: (Int, AgentRunResult).self) { group in
